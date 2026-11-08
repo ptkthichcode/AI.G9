@@ -5,7 +5,7 @@ from backend.app.schemas import (
     ScheduleResponse,
     QuizItem
 )
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from backend.app.schemas import FeasibilityStatus, DocumentSection, DailySchedule
 # Import hàm từ file feasibility_scheduler.py
 from backend.app.services.feasibility_scheduler import evaluate_feasibility
@@ -38,6 +38,10 @@ def create_full_schedule(
         available_hours_per_day: float,
         days_left: int
 ):
+    # chốt chặn an toàn:
+    if days_left <= 0 or available_hours_per_day <= 0:
+        raise HTTPException(status_code=400, detail="Số ngày học và thời gian mỗi ngày phải lớn hơn 0")
+
     # 1. Chạy thuật toán Feasibility Gate
     feasibility = evaluate_feasibility(sections, available_hours_per_day, days_left)
 
