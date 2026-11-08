@@ -27,9 +27,6 @@ st.markdown("""<style>
     color: white;
     margin-bottom: 24px;
     box-shadow: 0 10px 25px -5px rgba(30, 27, 75, 0.3);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
 }
 .hero-title {
     font-size: 24px;
@@ -44,17 +41,17 @@ st.markdown("""<style>
     font-weight: 400;
 }
 
-/* HUY HIỆU CHUỖI LỬA (STREAK SYSTEM) */
+/* HUY HIỆU CHUỖI LỬA (SIDEBAR CHÍNH DIỆN) */
 .streak-badge-active {
     background: linear-gradient(135deg, #FF6B00 0%, #FF3D00 100%);
     color: white;
-    padding: 8px 18px;
+    padding: 10px 18px;
     border-radius: 30px;
     font-weight: 800;
     font-size: 14px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     box-shadow: 0 0 18px rgba(255, 107, 0, 0.5);
     border: 2px solid #FFA726;
     animation: pulseFire 2s infinite;
@@ -62,25 +59,25 @@ st.markdown("""<style>
 .streak-badge-zero {
     background: #F1F5F9;
     color: #475569;
-    padding: 8px 18px;
+    padding: 10px 18px;
     border-radius: 30px;
     font-weight: 700;
     font-size: 14px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     border: 1px solid #CBD5E1;
 }
 .streak-badge-dead {
     background: #334155;
     color: #F87171;
-    padding: 8px 18px;
+    padding: 10px 18px;
     border-radius: 30px;
     font-weight: 700;
     font-size: 14px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     border: 2px dashed #EF4444;
 }
 
@@ -182,7 +179,7 @@ st.markdown("""<style>
 </style>""", unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
-# 2. KHỞI TẠO STATE (STATE CHUỖI LỬA CHUẨN XÁC)
+# 2. KHỞI TẠO STATE
 # ------------------------------------------------------------------------------
 if "step" not in st.session_state:
     st.session_state.step = "1_input"
@@ -200,10 +197,10 @@ if "daily_time_budget" not in st.session_state:
     st.session_state.daily_time_budget = 2.0
 
 # QUY TẮC CHUỖI LỬA:
-# - Mới vào: 0 NGÀY, CHƯA THẮP LỬA (streak_lit = False)
-# - Chỉ khi học xong và kiểm tra đạt ở Bước 4 mới thắp sáng thành 1 NGÀY LIÊN TIẾP!
-# - Nếu trì hoãn: Chuỗi về 0, ngọn lửa bị dập tắt (Chuyển Xám).
-# - Khi tái lập lịch: Chuỗi vẫn là 0 ngày cho tới khi học xong buổi học mới đó thì mới thắp lại 1 ngày!
+# - Bắt đầu từ 0 ngày, chưa thắp lửa (streak_lit = False)
+# - Ngày 1: "NGÀY 1: THẮP CHUỖI"
+# - Ngày 2 trở đi: "{streak_days} NGÀY LIÊN TIẾP"
+# - Trì hoãn: Chuỗi về 0, ngọn lửa bị dập tắt (Chuyển Xám)
 if "streak_days" not in st.session_state:
     st.session_state.streak_days = 0
 
@@ -288,22 +285,30 @@ if "schedule" not in st.session_state:
     ]
 
 # ------------------------------------------------------------------------------
-# HÀM RENDER HTML KHÔNG BỊ LỖI PRE/CODE BLOCK
+# HÀM RENDER HUY HIỆU CHUỖI LỬA CHUẨN XÁC
 # ------------------------------------------------------------------------------
 def get_streak_html():
     if st.session_state.simulated_overdue:
-        return '<div class="streak-badge-dead"><span style="font-size:20px;">💨</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">0 NGÀY (MẤT CHUỖI)</div><div style="font-size:10px; color:#CBD5E1;">ĐÃ BỊ DẬP TẮT (CHUYỂN XÁM)</div></div></div>'
+        return '<div class="streak-badge-dead"><span style="font-size:22px;">💨</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">0 NGÀY (MẤT CHUỖI)</div><div style="font-size:10px; color:#CBD5E1;">ĐÃ BỊ DẬP TẮT (CHUYỂN XÁM)</div></div></div>'
     elif st.session_state.streak_lit and st.session_state.streak_days > 0:
-        return f'<div class="streak-badge-active"><span style="font-size:20px;">🔥</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">{st.session_state.streak_days} NGÀY LIÊN TIẾP</div><div style="font-size:10px; opacity:0.95; font-weight:700;">LỬA ĐANG CHÁY RỰC</div></div></div>'
+        if st.session_state.streak_days == 1:
+            title_text = "NGÀY 1: THẮP CHUỖI"
+            sub_text = "ĐÃ KHỞI ĐẦU CHUỖI LỬA"
+        else:
+            title_text = f"{st.session_state.streak_days} NGÀY LIÊN TIẾP"
+            sub_text = "LỬA ĐANG CHÁY RỰC"
+            
+        return f'<div class="streak-badge-active"><span style="font-size:22px;">🔥</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">{title_text}</div><div style="font-size:10px; opacity:0.95; font-weight:700;">{sub_text}</div></div></div>'
     else:
-        return '<div class="streak-badge-zero"><span style="font-size:20px;">⚪</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">0 NGÀY (CHƯA THẮP LỬA)</div><div style="font-size:10px; color:#64748B;">HỌC XONG ĐỂ LÊN NGÀY 1</div></div></div>'
+        return '<div class="streak-badge-zero"><span style="font-size:22px;">⚪</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">0 NGÀY (CHƯA THẮP LỬA)</div><div style="font-size:10px; color:#64748B;">HỌC XONG ĐỂ LÊN NGÀY 1</div></div></div>'
 
 def render_top_banner(title, subtitle):
-    html = f'<div class="hero-banner"><div><div class="hero-title">{title}</div><div class="hero-subtitle">{subtitle}</div></div><div>{get_streak_html()}</div></div>'
+    # Khung tiêu đề gọn gàng, không lặp lại chuỗi lửa
+    html = f'<div class="hero-banner"><div class="hero-title">{title}</div><div class="hero-subtitle">{subtitle}</div></div>'
     st.markdown(html, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
-# THANH BÊN (SIDEBAR)
+# THANH BÊN (SIDEBAR) - NƠI DUY NHẤT HIỂN THỊ CHUỖI LỬA
 # ------------------------------------------------------------------------------
 with st.sidebar:
     st.markdown("""<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
@@ -311,6 +316,7 @@ with st.sidebar:
 <div><div style="font-weight:800; font-size:18px; color:#1E1B4B; line-height:1.2;">PlanPulse AI</div><div style="font-size:12px; color:#64748B;">Lập lịch thích ứng & Chống trì hoãn</div></div>
 </div>""", unsafe_allow_html=True)
     
+    # CHUỖI LỬA ĐẶT DUY NHẤT Ở GÓC TRÁI SIDEBAR
     st.markdown(get_streak_html(), unsafe_allow_html=True)
     st.write("---")
 
@@ -333,9 +339,16 @@ with st.sidebar:
         st.rerun()
 
     st.write("---")
-    st.markdown("##### 🧪 Thử Nghiệm Kỷ Luật & Trì Hoãn")
+    st.markdown("##### 🧪 Thử Nghiệm Chuỗi Lửa (Test Nhanh)")
 
-    if st.button("🚨 Giả lập Trì hoãn 24h (Dập tắt chuỗi lửa)", use_container_width=True, type="secondary"):
+    # Nút trải nghiệm tăng chuỗi sang ngày tiếp theo (Ngày 2, Ngày 3...)
+    if st.button("⏩ Giả lập học tiếp (Tăng ngày 2, 3...)", use_container_width=True):
+        st.session_state.streak_days += 1
+        st.session_state.streak_lit = True
+        st.session_state.simulated_overdue = False
+        st.rerun()
+
+    if st.button("🚨 Giả lập Trì hoãn 24h (Dập tắt lửa)", use_container_width=True, type="secondary"):
         st.session_state.simulated_overdue = True
         st.session_state.streak_lit = False
         st.session_state.streak_days = 0
@@ -360,7 +373,7 @@ with st.sidebar:
 
     st.write("---")
     st.markdown("""<div style="font-size:12px; color:#64748B; background:#F8FAFC; padding:12px; border-radius:10px; border:1px solid #E2E8F0;">
-💡 <b>Quy luật Chuỗi Lửa:</b> Bắt đầu từ <b>0 ngày</b>. Hoàn thành bài học và vượt qua kiểm tra nghiệm thu để <b>thắp sáng Ngày 1</b>. Nếu bỏ bê 24h, lửa bị dập tắt về 0 ngày!
+💡 <b>Quy luật Chuỗi Lửa:</b> Bắt đầu từ <b>0 ngày</b>. Hoàn thành bài học để lên <b>Ngày 1: Thắp chuỗi</b>. Duy trì các ngày sau để lên <b>2 ngày liên tiếp</b>, <b>3 ngày liên tiếp</b>... Nếu bỏ bê 24h, lửa bị dập tắt về 0 ngày!
 </div>""", unsafe_allow_html=True)
 
 
@@ -620,11 +633,14 @@ elif st.session_state.step == "3_workspace":
                 status_icon = "🛑 [BỎ DỞ QUÁ HẠN 24H - ĐÃ ĐÓNG BĂNG]"
             elif status == "completed":
                 card_class = "task-completed"
-                status_icon = f"🔥 [ĐÃ HOÀN THÀNH - ĐÃ THẮP LỬA NGÀY {st.session_state.streak_days}]"
+                day_label = "NGÀY 1 (THẮP CHUỖI)" if st.session_state.streak_days == 1 else f"{st.session_state.streak_days} NGÀY LIÊN TIẾP"
+                status_icon = f"🔥 [ĐÃ HOÀN THÀNH - {day_label}]"
             else:
                 card_class = "task-pending"
-                target_day = st.session_state.streak_days + 1
-                status_icon = f"📌 [{task['date'].upper()}] - HOÀN THÀNH ĐỂ THẮP LỬA NGÀY {target_day}"
+                if st.session_state.streak_days == 0:
+                    status_icon = f"📌 [{task['date'].upper()}] - HOÀN THÀNH ĐỂ THẮP SÁNG NGÀY 1"
+                else:
+                    status_icon = f"📌 [{task['date'].upper()}] - HOÀN THÀNH ĐỂ NÂNG LÊN {st.session_state.streak_days + 1} NGÀY"
 
             st.markdown(f"""<div class="{card_class}">
 <div style="font-size:12px; font-weight:700; color:{'#FCA5A5' if status=='dead' else ('#059669' if status=='completed' else '#4F46E5')};">{status_icon}</div>
@@ -745,8 +761,8 @@ elif st.session_state.step == "4_discipline":
                         t["title"] = f"{t['title']} (Đã rút gọn Pareto)"
                         t["duration"] = 35
                 st.session_state.simulated_overdue = False
-                st.session_state.streak_lit = False  # Chưa thắp lửa ngay! Phải học xong mới thắp!
-                st.session_state.streak_days = 0     # Về 0 ngày
+                st.session_state.streak_lit = False
+                st.session_state.streak_days = 0
                 st.session_state.target_tier = "tier_3"
                 st.success("✅ ĐÃ TÁI CẤU TRÚC LỘ TRÌNH THÀNH CÔNG! Mục tiêu điều chỉnh về Mức 3 (MVP). Hãy học xong bài học để thắp lại ngọn lửa Ngày 1!")
                 time.sleep(1.5)
@@ -759,7 +775,7 @@ elif st.session_state.step == "4_discipline":
         st.markdown(f"""<div style="background:#FFF7ED; border:1px solid #FFEDD5; border-left:5px solid #F97316; border-radius:12px; padding:16px; margin-bottom:20px;">
 <div style="font-weight:700; color:#C2410C; font-size:16px;">🔥 THẮP SÁNG NGỌN LỬA HỌC TẬP HÔM NAY</div>
 <div style="font-size:13px; color:#9A3412; margin-top:2px;">
-{'Bạn chưa có chuỗi lửa (0 ngày). Vượt qua bài kiểm tra hôm nay để <b>chính thức thắp sáng ngọn lửa NGÀY 1!</b>' if st.session_state.streak_days == 0 else f'Bạn đang duy trì chuỗi <b>{st.session_state.streak_days} ngày liên tiếp</b>. Trả lời đúng để nâng chuỗi lên <b>{target_next_day} ngày!</b>'}
+{'Bạn chưa có chuỗi lửa (0 ngày). Vượt qua bài kiểm tra hôm nay để <b>chính thức thắp sáng ngọn lửa NGÀY 1!</b>' if st.session_state.streak_days == 0 else f'Bạn đang duy trì chuỗi <b>{st.session_state.streak_days} ngày</b>. Trả lời đúng để nâng chuỗi lên <b>{target_next_day} ngày liên tiếp!</b>'}
 </div>
 </div>""", unsafe_allow_html=True)
 
@@ -782,7 +798,7 @@ elif st.session_state.step == "4_discipline":
                     ]
                 )
 
-                btn_label = "🔥 Xác thực & Thắp Sáng Ngọn Lửa Ngày 1 ➔" if st.session_state.streak_days == 0 else f"🔥 Xác thực & Tăng Chuỗi Lên {target_next_day} Ngày ➔"
+                btn_label = "🔥 Xác thực & Bắt Đầu Thắp Chuỗi Ngày 1 ➔" if st.session_state.streak_days == 0 else f"🔥 Xác thực & Tăng Chuỗi Lên {target_next_day} Ngày Liên Tiếp ➔"
                 btn_confirm = st.form_submit_button(btn_label, type="primary", use_container_width=True)
                 if btn_confirm:
                     if "B. Hiện tượng đối xứng" in ans_user:
@@ -790,14 +806,18 @@ elif st.session_state.step == "4_discipline":
                         task_today["checkout_verified"] = True
                         st.session_state.streak_days += 1
                         st.session_state.streak_lit = True
-                        st.success(f"🎉 CHÚC MỪNG! Đáp án chính xác 100%. Bạn đã chính thức thắp sáng ngọn lửa {st.session_state.streak_days} NGÀY LIÊN TIẾP! 🔥🔥🔥")
+                        if st.session_state.streak_days == 1:
+                            st.success("🎉 CHÚC MỪNG! Đáp án chính xác 100%. Bạn đã chính thức thắp sáng NGÀY 1: THẮP CHUỖI! 🔥")
+                        else:
+                            st.success(f"🎉 CHÚC MỪNG! Đáp án chính xác 100%. Bạn đã nâng chuỗi lửa lên {st.session_state.streak_days} NGÀY LIÊN TIẾP! 🔥🔥🔥")
                         st.balloons()
                     else:
                         st.error("❌ Câu trả lời chưa chính xác. AI phát hiện bạn chưa nắm vững phần này. Vui lòng đọc lại trước khi nghiệm thu!")
 
         if task_today.get("status") == "completed":
+            header_text = "🔥 NGÀY 1: THẮP CHUỖI THÀNH CÔNG!" if st.session_state.streak_days == 1 else f"🔥 CHUỖI LỬA ĐẠT MỐC {st.session_state.streak_days} NGÀY LIÊN TIẾP!"
             st.markdown(f"""<div class="task-completed">
-<div style="font-weight:800; color:#059669; font-size:17px;">🔥 CHUỖI LỬA ĐÃ ĐƯỢC THẮP SÁNG: {st.session_state.streak_days} NGÀY LIÊN TIẾP!</div>
+<div style="font-weight:800; color:#059669; font-size:17px;">{header_text}</div>
 <div style="font-size:13px; color:#065F46; margin-top:4px;">Bạn đã hoàn thành xuất sắc bài học hôm nay. Hãy duy trì ngọn lửa này vào ngày mai nhé!</div>
 </div>""", unsafe_allow_html=True)
             
