@@ -4,7 +4,6 @@ import time
 
 # ==============================================================================
 # HỆ THỐNG LẬP LỊCH THÍCH ỨNG & CHỐNG TRÌ HOÃN TÍCH HỢP AI (PLANPULSE AI)
-# TÍNH NĂNG ĐỘC QUYỀN: CHUỖI LỬA KỶ LUẬT (DUOLINGO FOCUS STREAK & GRAY FREEZE)
 # ==============================================================================
 
 st.set_page_config(
@@ -15,182 +14,175 @@ st.set_page_config(
 )
 
 # ------------------------------------------------------------------------------
-# GIAO DIỆN HIỆN ĐẠI (CUSTOM DESIGN SYSTEM & CSS CHO CHUỖI LỬA)
+# GIAO DIỆN HIỆN ĐẠI (CUSTOM DESIGN SYSTEM & CSS)
 # ------------------------------------------------------------------------------
-st.markdown("""
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-    
-    * {
-        font-family: 'Plus Jakarta Sans', sans-serif;
-    }
+st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+* { font-family: 'Plus Jakarta Sans', sans-serif; }
 
-    /* Gradient Header */
-    .hero-banner {
-        background: linear-gradient(135deg, #0F172A 0%, #1E1B4B 50%, #312E81 100%);
-        padding: 24px 32px;
-        border-radius: 16px;
-        color: white;
-        margin-bottom: 24px;
-        box-shadow: 0 10px 25px -5px rgba(30, 27, 75, 0.3);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
-    .hero-title {
-        font-size: 26px;
-        font-weight: 800;
-        letter-spacing: -0.5px;
-        margin: 0;
-    }
-    .hero-subtitle {
-        font-size: 14px;
-        color: #C7D2FE;
-        margin-top: 6px;
-        font-weight: 400;
-    }
+.hero-banner {
+    background: linear-gradient(135deg, #0F172A 0%, #1E1B4B 50%, #312E81 100%);
+    padding: 22px 28px;
+    border-radius: 16px;
+    color: white;
+    margin-bottom: 24px;
+    box-shadow: 0 10px 25px -5px rgba(30, 27, 75, 0.3);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.hero-title {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    margin: 0;
+}
+.hero-subtitle {
+    font-size: 13px;
+    color: #C7D2FE;
+    margin-top: 4px;
+    font-weight: 400;
+}
 
-    /* HỘP CHUỖI LỬA PHONG CÁCH DUOLINGO */
-    .streak-badge-active {
-        background: linear-gradient(135deg, #FF6B00 0%, #FF3D00 100%);
-        color: white;
-        padding: 10px 20px;
-        border-radius: 30px;
-        font-weight: 800;
-        font-size: 16px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        box-shadow: 0 0 20px rgba(255, 107, 0, 0.45);
-        border: 2px solid #FFA726;
-        animation: pulseFire 2s infinite;
-    }
-    .streak-badge-dead {
-        background: #475569;
-        color: #94A3B8;
-        padding: 10px 20px;
-        border-radius: 30px;
-        font-weight: 700;
-        font-size: 15px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        border: 2px dashed #64748B;
-    }
+/* HUY HIỆU CHUỖI LỬA (STREAK SYSTEM) */
+.streak-badge-active {
+    background: linear-gradient(135deg, #FF6B00 0%, #FF3D00 100%);
+    color: white;
+    padding: 8px 18px;
+    border-radius: 30px;
+    font-weight: 800;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 0 18px rgba(255, 107, 0, 0.5);
+    border: 2px solid #FFA726;
+    animation: pulseFire 2s infinite;
+}
+.streak-badge-zero {
+    background: #F1F5F9;
+    color: #475569;
+    padding: 8px 18px;
+    border-radius: 30px;
+    font-weight: 700;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid #CBD5E1;
+}
+.streak-badge-dead {
+    background: #334155;
+    color: #F87171;
+    padding: 8px 18px;
+    border-radius: 30px;
+    font-weight: 700;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 2px dashed #EF4444;
+}
 
-    @keyframes pulseFire {
-        0% { transform: scale(1); box-shadow: 0 0 15px rgba(255, 107, 0, 0.4); }
-        50% { transform: scale(1.04); box-shadow: 0 0 25px rgba(255, 61, 0, 0.7); }
-        100% { transform: scale(1); box-shadow: 0 0 15px rgba(255, 107, 0, 0.4); }
-    }
+@keyframes pulseFire {
+    0% { transform: scale(1); box-shadow: 0 0 12px rgba(255, 107, 0, 0.4); }
+    50% { transform: scale(1.03); box-shadow: 0 0 22px rgba(255, 61, 0, 0.7); }
+    100% { transform: scale(1); box-shadow: 0 0 12px rgba(255, 107, 0, 0.4); }
+}
 
-    /* Cards */
-    .modern-card {
-        background: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 16px;
-        padding: 20px;
-        margin-bottom: 16px;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
-    }
+/* Thẻ gói mục tiêu */
+.tier-card {
+    border-radius: 16px;
+    padding: 22px;
+    background: #FFFFFF;
+    border: 2px solid #E2E8F0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+.tier-card-active {
+    border-color: #4F46E5 !important;
+    background: #F5F3FF !important;
+    box-shadow: 0 10px 20px -3px rgba(79, 70, 229, 0.15);
+}
+.tier-card-locked {
+    background: #F8FAFC !important;
+    border: 2px dashed #94A3B8 !important;
+    color: #94A3B8 !important;
+    cursor: not-allowed;
+}
 
-    /* Target Tier Cards */
-    .tier-card {
-        border-radius: 16px;
-        padding: 22px;
-        background: #FFFFFF;
-        border: 2px solid #E2E8F0;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-    }
-    .tier-card-active {
-        border-color: #4F46E5 !important;
-        background: #F5F3FF !important;
-        box-shadow: 0 10px 20px -3px rgba(79, 70, 229, 0.15);
-    }
-    .tier-card-locked {
-        background: #F8FAFC !important;
-        border: 2px dashed #94A3B8 !important;
-        color: #94A3B8 !important;
-        cursor: not-allowed;
-    }
+/* Huy hiệu độ khó */
+.badge {
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    display: inline-block;
+}
+.badge-diff-hard { background: #FEE2E2; color: #991B1B; }
+.badge-diff-med { background: #FEF3C7; color: #92400E; }
+.badge-diff-easy { background: #DCFCE7; color: #166534; }
+.badge-locked { background: #F1F5F9; color: #64748B; border: 1px solid #CBD5E1; }
 
-    /* Badges */
-    .badge {
-        padding: 4px 10px;
-        border-radius: 20px;
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        display: inline-block;
-    }
-    .badge-diff-hard { background: #FEE2E2; color: #991B1B; }
-    .badge-diff-med { background: #FEF3C7; color: #92400E; }
-    .badge-diff-easy { background: #DCFCE7; color: #166534; }
-    .badge-locked { background: #F1F5F9; color: #64748B; border: 1px solid #CBD5E1; }
+/* Trạng thái task */
+.task-pending {
+    background: #FFFFFF;
+    border-left: 5px solid #6366F1;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+    border-top: 1px solid #F1F5F9;
+    border-right: 1px solid #F1F5F9;
+    border-bottom: 1px solid #F1F5F9;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.03);
+}
+.task-completed {
+    background: #F0FDF4;
+    border-left: 5px solid #10B981;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+    border-top: 1px solid #BBF7D0;
+    border-right: 1px solid #BBF7D0;
+    border-bottom: 1px solid #BBF7D0;
+}
+.task-dead {
+    background: #334155 !important;
+    color: #E2E8F0 !important;
+    border-left: 5px solid #EF4444 !important;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+}
 
-    /* Task States */
-    .task-pending {
-        background: #FFFFFF;
-        border-left: 5px solid #6366F1;
-        border-radius: 12px;
-        padding: 16px;
-        margin-bottom: 12px;
-        border-top: 1px solid #F1F5F9;
-        border-right: 1px solid #F1F5F9;
-        border-bottom: 1px solid #F1F5F9;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.03);
-    }
-    .task-completed {
-        background: #F0FDF4;
-        border-left: 5px solid #10B981;
-        border-radius: 12px;
-        padding: 16px;
-        margin-bottom: 12px;
-        border-top: 1px solid #BBF7D0;
-        border-right: 1px solid #BBF7D0;
-        border-bottom: 1px solid #BBF7D0;
-    }
-    .task-dead {
-        background: #334155 !important;
-        color: #E2E8F0 !important;
-        border-left: 5px solid #EF4444 !important;
-        border-radius: 12px;
-        padding: 16px;
-        margin-bottom: 12px;
-    }
-    .task-dead h4, .task-dead p, .task-dead span {
-        color: #CBD5E1 !important;
-    }
+/* Đồng hồ Pomodoro */
+.timer-display {
+    font-size: 56px;
+    font-weight: 800;
+    text-align: center;
+    color: #4F46E5;
+    letter-spacing: -1px;
+    margin: 12px 0;
+    font-feature-settings: "tnum";
+    font-variant-numeric: tabular-nums;
+}
 
-    /* Pomodoro Timer Display */
-    .timer-display {
-        font-size: 56px;
-        font-weight: 800;
-        text-align: center;
-        color: #4F46E5;
-        letter-spacing: -1px;
-        margin: 12px 0;
-        font-feature-settings: "tnum";
-        font-variant-numeric: tabular-nums;
-    }
-
-    /* Search Answer Box */
-    .search-box {
-        background: #F8FAFC;
-        border: 1px solid #E2E8F0;
-        border-left: 4px solid #6366F1;
-        border-radius: 12px;
-        padding: 16px;
-        margin-top: 12px;
-    }
-</style>
-""", unsafe_allow_html=True)
+/* Tra cứu */
+.search-box {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-left: 4px solid #6366F1;
+    border-radius: 12px;
+    padding: 16px;
+    margin-top: 12px;
+}
+</style>""", unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
-# 2. KHỞI TẠO STATE (STATE QUẢN LÝ CHUỖI LỬA & KỶ LUẬT HỌC TẬP)
+# 2. KHỞI TẠO STATE (STATE CHUỖI LỬA CHUẨN XÁC)
 # ------------------------------------------------------------------------------
 if "step" not in st.session_state:
     st.session_state.step = "1_input"
@@ -207,14 +199,21 @@ if "deadline_date" not in st.session_state:
 if "daily_time_budget" not in st.session_state:
     st.session_state.daily_time_budget = 2.0
 
-# CHUỖI LỬA HỌC TẬP (STREAK SYSTEM)
+# QUY TẮC CHUỖI LỬA:
+# - Mới vào: 0 NGÀY, CHƯA THẮP LỬA (streak_lit = False)
+# - Chỉ khi học xong và kiểm tra đạt ở Bước 4 mới thắp sáng thành 1 NGÀY LIÊN TIẾP!
+# - Nếu trì hoãn: Chuỗi về 0, ngọn lửa bị dập tắt (Chuyển Xám).
+# - Khi tái lập lịch: Chuỗi vẫn là 0 ngày cho tới khi học xong buổi học mới đó thì mới thắp lại 1 ngày!
 if "streak_days" not in st.session_state:
-    st.session_state.streak_days = 3  # Mặc định đang duy trì chuỗi 3 ngày
+    st.session_state.streak_days = 0
 
 if "streak_lit" not in st.session_state:
-    st.session_state.streak_lit = True  # Đang thắp sáng hay bị chuyển xám dập tắt
+    st.session_state.streak_lit = False
 
-# Danh mục kiến thức bóc tách
+if "simulated_overdue" not in st.session_state:
+    st.session_state.simulated_overdue = False
+
+# Kiến thức bóc tách
 if "sections" not in st.session_state:
     st.session_state.sections = [
         {"id": 1, "title": "Khái niệm Mạng Nơ-ron & Perceptron", "pages": "Trang 1-20", "difficulty": "Dễ", "duration": 30, "deducted": False},
@@ -224,7 +223,7 @@ if "sections" not in st.session_state:
         {"id": 5, "title": "Kiến trúc Mạng Tích chập CNN cho Thị giác máy", "pages": "Trang 96-130", "difficulty": "Khó", "duration": 105, "deducted": False}
     ]
 
-# Bộ Quiz chẩn đoán trình độ
+# Quiz chẩn đoán đầu vào
 if "diagnostic_questions" not in st.session_state:
     st.session_state.diagnostic_questions = [
         {
@@ -288,50 +287,31 @@ if "schedule" not in st.session_state:
         }
     ]
 
-if "simulated_overdue" not in st.session_state:
-    st.session_state.simulated_overdue = False
-
 # ------------------------------------------------------------------------------
-# HÀM HIỂN THỊ WIDGET CHUỖI LỬA (STREAK BADGE)
+# HÀM RENDER HTML KHÔNG BỊ LỖI PRE/CODE BLOCK
 # ------------------------------------------------------------------------------
-def render_streak_widget():
-    if st.session_state.streak_lit:
-        return f"""
-        <div class="streak-badge-active">
-            <span style="font-size:22px;">🔥</span>
-            <div>
-                <div style="font-size:15px; line-height:1.1;">{st.session_state.streak_days} NGÀY LIÊN TIẾP</div>
-                <div style="font-size:10px; opacity:0.9; font-weight:600;">LỬA ĐANG CHÁY RỰC</div>
-            </div>
-        </div>
-        """
+def get_streak_html():
+    if st.session_state.simulated_overdue:
+        return '<div class="streak-badge-dead"><span style="font-size:20px;">💨</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">0 NGÀY (MẤT CHUỖI)</div><div style="font-size:10px; color:#CBD5E1;">ĐÃ BỊ DẬP TẮT (CHUYỂN XÁM)</div></div></div>'
+    elif st.session_state.streak_lit and st.session_state.streak_days > 0:
+        return f'<div class="streak-badge-active"><span style="font-size:20px;">🔥</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">{st.session_state.streak_days} NGÀY LIÊN TIẾP</div><div style="font-size:10px; opacity:0.95; font-weight:700;">LỬA ĐANG CHÁY RỰC</div></div></div>'
     else:
-        return f"""
-        <div class="streak-badge-dead">
-            <span style="font-size:22px;">💨</span>
-            <div>
-                <div style="font-size:15px; line-height:1.1;">0 NGÀY (MẤT CHUỖI)</div>
-                <div style="font-size:10px; color:#CBD5E1;">ĐÃ BỊ DẬP TẮT (CHUYỂN XÁM)</div>
-            </div>
-        </div>
-        """
+        return '<div class="streak-badge-zero"><span style="font-size:20px;">⚪</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">0 NGÀY (CHƯA THẮP LỬA)</div><div style="font-size:10px; color:#64748B;">HỌC XONG ĐỂ LÊN NGÀY 1</div></div></div>'
+
+def render_top_banner(title, subtitle):
+    html = f'<div class="hero-banner"><div><div class="hero-title">{title}</div><div class="hero-subtitle">{subtitle}</div></div><div>{get_streak_html()}</div></div>'
+    st.markdown(html, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
-# THANH BÊN (SIDEBAR): ĐIỀU HƯỚNG TỔNG THỂ & THÔNG SỐ CHUỖI LỬA
+# THANH BÊN (SIDEBAR)
 # ------------------------------------------------------------------------------
 with st.sidebar:
-    st.markdown("""
-    <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
-        <div style="background:#4F46E5; color:white; width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:20px;">⚡</div>
-        <div>
-            <div style="font-weight:800; font-size:18px; color:#1E1B4B; line-height:1.2;">PlanPulse AI</div>
-            <div style="font-size:12px; color:#64748B;">Lập lịch thích ứng & Chống trì hoãn</div>
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown("""<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+<div style="background:#4F46E5; color:white; width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:20px;">⚡</div>
+<div><div style="font-weight:800; font-size:18px; color:#1E1B4B; line-height:1.2;">PlanPulse AI</div><div style="font-size:12px; color:#64748B;">Lập lịch thích ứng & Chống trì hoãn</div></div>
+</div>""", unsafe_allow_html=True)
     
-    # Hiển thị Chuỗi lửa ngay trong Sidebar
-    st.markdown(render_streak_widget(), unsafe_allow_html=True)
+    st.markdown(get_streak_html(), unsafe_allow_html=True)
     st.write("---")
 
     nav_options = {
@@ -353,23 +333,22 @@ with st.sidebar:
         st.rerun()
 
     st.write("---")
-    st.markdown("##### 🧪 Thử Nghiệm Kỷ Luật & Chống Trì Hoãn")
-    st.caption("Trải nghiệm cơ chế 'Dập tắt chuỗi lửa' khi bỏ bê học tập và cách hệ thống tự động tái lập lịch cứu người dùng:")
+    st.markdown("##### 🧪 Thử Nghiệm Kỷ Luật & Trì Hoãn")
 
     if st.button("🚨 Giả lập Trì hoãn 24h (Dập tắt chuỗi lửa)", use_container_width=True, type="secondary"):
         st.session_state.simulated_overdue = True
-        st.session_state.streak_lit = False  # Dập tắt lửa, chuyển xám
-        st.session_state.streak_days = 0    # Mất chuỗi về 0
+        st.session_state.streak_lit = False
+        st.session_state.streak_days = 0
         for t in st.session_state.schedule:
             if t["day"] == 1 and t["status"] != "completed":
                 t["status"] = "dead"
         st.session_state.step = "4_discipline"
         st.rerun()
 
-    if st.button("🔄 Đặt lại Trạng thái Ban đầu", use_container_width=True):
+    if st.button("🔄 Đặt lại Ban đầu (0 ngày)", use_container_width=True):
         st.session_state.simulated_overdue = False
-        st.session_state.streak_lit = True
-        st.session_state.streak_days = 3
+        st.session_state.streak_lit = False
+        st.session_state.streak_days = 0
         for s in st.session_state.sections:
             s["deducted"] = False
         for t in st.session_state.schedule:
@@ -380,28 +359,16 @@ with st.sidebar:
         st.rerun()
 
     st.write("---")
-    st.markdown("""
-    <div style="font-size:12px; color:#64748B; background:#F8FAFC; padding:12px; border-radius:10px; border:1px solid #E2E8F0;">
-        🔥 <b>Định luật Chuỗi Lửa:</b> Duy trì học đều đặn mỗi ngày để thắp sáng ngọn lửa tập trung. Nếu bỏ bê 1 ngày, ngọn lửa sẽ chuyển xám và bạn phải bắt đầu lại từ đầu!
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown("""<div style="font-size:12px; color:#64748B; background:#F8FAFC; padding:12px; border-radius:10px; border:1px solid #E2E8F0;">
+💡 <b>Quy luật Chuỗi Lửa:</b> Bắt đầu từ <b>0 ngày</b>. Hoàn thành bài học và vượt qua kiểm tra nghiệm thu để <b>thắp sáng Ngày 1</b>. Nếu bỏ bê 24h, lửa bị dập tắt về 0 ngày!
+</div>""", unsafe_allow_html=True)
 
 
 # ==============================================================================
 # BƯỚC 1: NẠP TÀI LIỆU, BÓC TÁCH KNOWLEDGE MAP & QUIZ KHẤU TRỪ
 # ==============================================================================
 if st.session_state.step == "1_input":
-    st.markdown(f"""
-    <div class="hero-banner">
-        <div>
-            <div class="hero-title">📥 Nạp Tài Liệu & Đánh Giá Năng Lực Ban Đầu</div>
-            <div class="hero-subtitle">Bóc tách khối lượng công việc, đo lường độ khó và loại bỏ những phần bạn đã nắm vững.</div>
-        </div>
-        <div>
-            {render_streak_widget()}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    render_top_banner("📥 Nạp Tài Liệu & Đánh Giá Năng Lực Ban Đầu", "Bóc tách khối lượng công việc, đo lường độ khó và loại bỏ những phần bạn đã nắm vững.")
 
     c_left, c_right = st.columns([1.1, 1], gap="large")
 
@@ -456,19 +423,13 @@ if st.session_state.step == "1_input":
             diff_class = "badge-diff-hard" if sec["difficulty"] == "Khó" else ("badge-diff-med" if sec["difficulty"] == "Trung bình" else "badge-diff-easy")
             is_done = sec["deducted"]
 
-            st.markdown(f"""
-            <div style="background:{'#F8FAFC' if is_done else '#FFFFFF'}; border:1px solid {'#CBD5E1' if is_done else '#E2E8F0'}; border-radius:12px; padding:12px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
-                <div>
-                    <div style="font-weight:600; font-size:14px; color:{'#94A3B8; text-decoration:line-through;' if is_done else '#1E293B;'}">
-                        {sec['title']}
-                    </div>
-                    <div style="font-size:12px; color:#64748B; margin-top:3px;">
-                        {sec['pages']} • ⏱️ {sec['duration']} phút đọc hiểu {'• ✅ <b style="color:#10B981">Đã khấu trừ</b>' if is_done else ''}
-                    </div>
-                </div>
-                <span class="badge {diff_class}">{sec['difficulty']}</span>
-            </div>
-            """, unsafe_allow_html=True)
+            st.markdown(f"""<div style="background:{'#F8FAFC' if is_done else '#FFFFFF'}; border:1px solid {'#CBD5E1' if is_done else '#E2E8F0'}; border-radius:12px; padding:12px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+<div>
+<div style="font-weight:600; font-size:14px; color:{'#94A3B8; text-decoration:line-through;' if is_done else '#1E293B;'}">{sec['title']}</div>
+<div style="font-size:12px; color:#64748B; margin-top:3px;">{sec['pages']} • ⏱️ {sec['duration']} phút đọc hiểu {'• ✅ <b style="color:#10B981">Đã khấu trừ</b>' if is_done else ''}</div>
+</div>
+<span class="badge {diff_class}">{sec['difficulty']}</span>
+</div>""", unsafe_allow_html=True)
 
         m1, m2 = st.columns(2)
         m1.metric("Tổng dung lượng kiến thức", f"{total_mins} phút")
@@ -476,7 +437,6 @@ if st.session_state.step == "1_input":
 
     st.write("---")
 
-    # KHU VỰC QUIZ HOẶC TIẾP TỤC
     if "Mới bắt đầu" in st.session_state.study_status:
         st.info("💡 Bạn đang ở chế độ **Mới bắt đầu**: Hệ thống giữ nguyên 100% tài liệu để xây dựng lộ trình đầy đủ từ nền tảng.")
         if st.button("Tiếp tục sang Bước 2: Kiểm tra Cổng Khả Thi ➔", type="primary", use_container_width=True):
@@ -484,7 +444,7 @@ if st.session_state.step == "1_input":
             st.rerun()
     else:
         st.markdown("### 📝 Quiz Chẩn Đoán Khấu Trừ (Diagnostic Assessment)")
-        st.write("Hãy trả lời 3 câu hỏi nhanh dưới đây. **Nếu trả lời đúng, AI sẽ tự động gạch bỏ những chương bạn đã vững**, giúp bạn tiết kiệm thời gian và giữ vững chuỗi tập trung!")
+        st.write("Hãy trả lời 3 câu hỏi nhanh dưới đây. **Nếu trả lời đúng, AI sẽ tự động gạch bỏ những chương bạn đã vững**, giúp bạn tiết kiệm thời gian học tập!")
 
         with st.form("quiz_form"):
             user_answers = {}
@@ -519,21 +479,10 @@ if st.session_state.step == "1_input":
 # BƯỚC 2: CỔNG THỰC TẾ & LỰA CHỌN GÓI MỤC TIÊU (FEASIBILITY GATE)
 # ==============================================================================
 elif st.session_state.step == "2_feasibility":
-    st.markdown(f"""
-    <div class="hero-banner">
-        <div>
-            <div class="hero-title">⚖️ Cổng Thực Tế & Lựa Chọn Mục Tiêu Phù Hợp</div>
-            <div class="hero-subtitle">Ngăn chặn việc đặt mục tiêu ảo tưởng dẫn đến dồn việc và bỏ cuộc. Tự động bảo vệ chuỗi tập trung của bạn.</div>
-        </div>
-        <div>
-            {render_streak_widget()}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    render_top_banner("⚖️ Cổng Thực Tế & Lựa Chọn Mục Tiêu Phù Hợp", "Ngăn chặn việc đặt mục tiêu ảo tưởng dẫn đến dồn việc và bỏ cuộc. Bảo vệ chuỗi tập trung của bạn.")
 
-    # Tính toán Heuristic Feasibility
     days_left = max(1, (st.session_state.deadline_date - datetime.date.today()).days)
-    T_avail = days_left * st.session_state.daily_time_budget * 60  # phút
+    T_avail = days_left * st.session_state.daily_time_budget * 60
     T_min = sum(s["duration"] for s in st.session_state.sections if not s["deducted"])
     load_ratio = (T_min / T_avail * 100) if T_avail > 0 else 100
     is_locked = (T_min > T_avail)
@@ -567,39 +516,35 @@ elif st.session_state.step == "2_feasibility":
     # MỨC 1
     with t1:
         if is_locked:
-            st.markdown(f"""
-            <div class="tier-card tier-card-locked">
-                <div>
-                    <span class="badge badge-locked">ĐÃ KHÓA CỨNG</span>
-                    <h3 style="color:#94A3B8; margin-top:8px;">🏆 Mức 1: Xuất Sắc (A / A+)</h3>
-                    <p style="font-size:13px; color:#94A3B8;">Yêu cầu tối thiểu {T_min} phút. Quỹ thời gian hiện tại không đủ an toàn.</p>
-                    <hr style="border-color:#E2E8F0;">
-                    <ul style="font-size:12px; color:#94A3B8; padding-left:18px;">
-                        <li>Học 100% giáo trình & chứng minh toán học</li>
-                        <li>Luyện tập toàn bộ bài tập nâng cao</li>
-                        <li>Lịch ôn ngắt quãng (Spaced Repetition)</li>
-                    </ul>
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
+            st.markdown(f"""<div class="tier-card tier-card-locked">
+<div>
+<span class="badge badge-locked">ĐÃ KHÓA CỨNG</span>
+<h3 style="color:#94A3B8; margin-top:8px;">🏆 Mức 1: Xuất Sắc (A / A+)</h3>
+<p style="font-size:13px; color:#94A3B8;">Yêu cầu tối thiểu {T_min} phút. Quỹ thời gian hiện tại không đủ an toàn.</p>
+<hr style="border-color:#E2E8F0;">
+<ul style="font-size:12px; color:#94A3B8; padding-left:18px;">
+<li>Học 100% giáo trình & chứng minh toán học</li>
+<li>Luyện tập toàn bộ bài tập nâng cao</li>
+<li>Lịch ôn ngắt quãng (Spaced Repetition)</li>
+</ul>
+</div>
+</div>""", unsafe_allow_html=True)
             st.button("Không thể chọn (Quá tải)", disabled=True, key="btn_lock1", use_container_width=True)
         else:
             is_active = (st.session_state.target_tier == "tier_1")
-            st.markdown(f"""
-            <div class="tier-card {'tier-card-active' if is_active else ''}">
-                <div>
-                    <span class="badge badge-diff-easy">KHẢ THI 100%</span>
-                    <h3 style="color:#1E1B4B; margin-top:8px;">🏆 Mức 1: Xuất Sắc (A / A+)</h3>
-                    <p style="font-size:13px; color:#475569;">Dành cho mục tiêu điểm 9.0–10.0, nắm vững toàn diện bản chất tri thức.</p>
-                    <hr>
-                    <ul style="font-size:13px; color:#334155; padding-left:18px;">
-                        <li>Học 100% lý thuyết và chi tiết chứng minh</li>
-                        <li>Làm toàn bộ bài tập lớn và case-study nâng cao</li>
-                        <li>Ôn tập ngắt quãng giữ trí nhớ dài hạn</li>
-                    </ul>
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
+            st.markdown(f"""<div class="tier-card {'tier-card-active' if is_active else ''}">
+<div>
+<span class="badge badge-diff-easy">KHẢ THI 100%</span>
+<h3 style="color:#1E1B4B; margin-top:8px;">🏆 Mức 1: Xuất Sắc (A / A+)</h3>
+<p style="font-size:13px; color:#475569;">Dành cho mục tiêu điểm 9.0–10.0, nắm vững toàn diện bản chất tri thức.</p>
+<hr>
+<ul style="font-size:13px; color:#334155; padding-left:18px;">
+<li>Học 100% lý thuyết và chi tiết chứng minh</li>
+<li>Làm toàn bộ bài tập lớn và case-study nâng cao</li>
+<li>Ôn tập ngắt quãng giữ trí nhớ dài hạn</li>
+</ul>
+</div>
+</div>""", unsafe_allow_html=True)
             if st.button("Chọn Gói Mức 1 (A/A+)", type="primary" if is_active else "secondary", use_container_width=True):
                 st.session_state.target_tier = "tier_1"
                 st.rerun()
@@ -607,21 +552,19 @@ elif st.session_state.step == "2_feasibility":
     # MỨC 2: PARETO
     with t2:
         is_active = (st.session_state.target_tier == "tier_2")
-        st.markdown(f"""
-        <div class="tier-card {'tier-card-active' if is_active else ''}">
-            <div>
-                <span class="badge" style="background:#E0E7FF; color:#4338CA;">KHUYÊN DÙNG NHẤT</span>
-                <h3 style="color:#1E1B4B; margin-top:8px;">⚖️ Mức 2: Tối Ưu (B / Khá - Giỏi)</h3>
-                <p style="font-size:13px; color:#475569;">Áp dụng nguyên lý Pareto 80/20: Dành 70% thời gian cho các mục quan trọng nhất.</p>
-                <hr>
-                <ul style="font-size:13px; color:#334155; padding-left:18px;">
-                    <li>Tập trung vào phần chiếm 70–80% điểm đề thi</li>
-                    <li>Lược bỏ các chứng minh toán rườm rà không bắt buộc</li>
-                    <li>Tiến độ chuẩn: 45–60 phút tập trung mỗi ngày</li>
-                </ul>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+        st.markdown(f"""<div class="tier-card {'tier-card-active' if is_active else ''}">
+<div>
+<span class="badge" style="background:#E0E7FF; color:#4338CA;">KHUYÊN DÙNG NHẤT</span>
+<h3 style="color:#1E1B4B; margin-top:8px;">⚖️ Mức 2: Tối Ưu (B / Khá - Giỏi)</h3>
+<p style="font-size:13px; color:#475569;">Áp dụng nguyên lý Pareto 80/20: Dành 70% thời gian cho các mục quan trọng nhất.</p>
+<hr>
+<ul style="font-size:13px; color:#334155; padding-left:18px;">
+<li>Tập trung vào phần chiếm 70–80% điểm đề thi</li>
+<li>Lược bỏ các chứng minh toán rườm rà không bắt buộc</li>
+<li>Tiến độ chuẩn: 45–60 phút tập trung mỗi ngày</li>
+</ul>
+</div>
+</div>""", unsafe_allow_html=True)
         if st.button("Chọn Gói Mức 2 (Pareto)", type="primary" if is_active else "secondary", use_container_width=True):
             st.session_state.target_tier = "tier_2"
             st.rerun()
@@ -629,21 +572,19 @@ elif st.session_state.step == "2_feasibility":
     # MỨC 3: MVP
     with t3:
         is_active = (st.session_state.target_tier == "tier_3")
-        st.markdown(f"""
-        <div class="tier-card {'tier-card-active' if is_active else ''}">
-            <div>
-                <span class="badge badge-diff-med">TỐC CHIẾN</span>
-                <h3 style="color:#1E1B4B; margin-top:8px;">🛡️ Mức 3: Chống Cháy (MVP / Qua Môn)</h3>
-                <p style="font-size:13px; color:#475569;">Giải pháp cứu cánh khi quỹ thời gian quá hạn hẹp, đảm bảo chắc chắn qua môn.</p>
-                <hr>
-                <ul style="font-size:13px; color:#334155; padding-left:18px;">
-                    <li>Cheat-sheet tóm tắt nhanh công thức & từ khóa then chốt</li>
-                    <li>Lộ trình đọc rút gọn: chỉ 20–30 phút/ngày</li>
-                    <li>Tối ưu hóa điểm số để không bị điểm liệt</li>
-                </ul>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+        st.markdown(f"""<div class="tier-card {'tier-card-active' if is_active else ''}">
+<div>
+<span class="badge badge-diff-med">TỐC CHIẾN</span>
+<h3 style="color:#1E1B4B; margin-top:8px;">🛡️ Mức 3: Chống Cháy (MVP / Qua Môn)</h3>
+<p style="font-size:13px; color:#475569;">Giải pháp cứu cánh khi quỹ thời gian quá hạn hẹp, đảm bảo chắc chắn qua môn.</p>
+<hr>
+<ul style="font-size:13px; color:#334155; padding-left:18px;">
+<li>Cheat-sheet tóm tắt nhanh công thức & từ khóa then chốt</li>
+<li>Lộ trình đọc rút gọn: chỉ 20–30 phút/ngày</li>
+<li>Tối ưu hóa điểm số để không bị điểm liệt</li>
+</ul>
+</div>
+</div>""", unsafe_allow_html=True)
         if st.button("Chọn Gói Mức 3 (MVP)", type="primary" if is_active else "secondary", use_container_width=True):
             st.session_state.target_tier = "tier_3"
             st.rerun()
@@ -664,17 +605,7 @@ elif st.session_state.step == "2_feasibility":
 # BƯỚC 3: KHÔNG GIAN HỌC TẬP TẬP TRUNG (ZERO-DISTRACTION WORKSPACE)
 # ==============================================================================
 elif st.session_state.step == "3_workspace":
-    st.markdown(f"""
-    <div class="hero-banner">
-        <div>
-            <div class="hero-title">🎯 Không Gian Làm Việc Tập Trung (Zero-Distraction)</div>
-            <div class="hero-subtitle">Hoàn thành bài học hôm nay và vượt qua kiểm tra để thắp sáng chuỗi lửa!</div>
-        </div>
-        <div>
-            {render_streak_widget()}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    render_top_banner("🎯 Không Gian Làm Việc Tập Trung (Zero-Distraction)", "Hoàn thành bài học hôm nay và vượt qua kiểm tra nghiệm thu để chính thức thắp sáng chuỗi lửa!")
 
     col_tasks, col_tools = st.columns([1.1, 0.9], gap="large")
 
@@ -689,28 +620,21 @@ elif st.session_state.step == "3_workspace":
                 status_icon = "🛑 [BỎ DỞ QUÁ HẠN 24H - ĐÃ ĐÓNG BĂNG]"
             elif status == "completed":
                 card_class = "task-completed"
-                status_icon = "🔥 [ĐÃ HOÀN THÀNH - ĐÃ THẮP LỬA HÔM NAY]"
+                status_icon = f"🔥 [ĐÃ HOÀN THÀNH - ĐÃ THẮP LỬA NGÀY {st.session_state.streak_days}]"
             else:
                 card_class = "task-pending"
-                status_icon = f"📌 [{task['date'].upper()}] - CẦN HOÀN THÀNH ĐỂ GIỮ CHUỖI"
+                target_day = st.session_state.streak_days + 1
+                status_icon = f"📌 [{task['date'].upper()}] - HOÀN THÀNH ĐỂ THẮP LỬA NGÀY {target_day}"
 
-            st.markdown(f"""
-            <div class="{card_class}">
-                <div style="font-size:12px; font-weight:700; color:{'#FCA5A5' if status=='dead' else ('#059669' if status=='completed' else '#4F46E5')};">
-                    {status_icon}
-                </div>
-                <div style="font-size:16px; font-weight:700; margin:4px 0;">{task['title']}</div>
-                <div style="font-size:13px; color:#475569; margin-bottom:6px;">
-                    📖 <b>Phạm vi:</b> {task['pages']} | ⏱️ <b>Thời lượng:</b> {task['duration']} phút
-                </div>
-                <div style="font-size:13px; background:rgba(0,0,0,0.02); padding:8px; border-radius:8px;">
-                    🎯 <b>Trọng tâm:</b> {task['focus']}
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
+            st.markdown(f"""<div class="{card_class}">
+<div style="font-size:12px; font-weight:700; color:{'#FCA5A5' if status=='dead' else ('#059669' if status=='completed' else '#4F46E5')};">{status_icon}</div>
+<div style="font-size:16px; font-weight:700; margin:4px 0;">{task['title']}</div>
+<div style="font-size:13px; color:#475569; margin-bottom:6px;">📖 <b>Phạm vi:</b> {task['pages']} | ⏱️ <b>Thời lượng:</b> {task['duration']} phút</div>
+<div style="font-size:13px; background:rgba(0,0,0,0.02); padding:8px; border-radius:8px;">🎯 <b>Trọng tâm:</b> {task['focus']}</div>
+</div>""", unsafe_allow_html=True)
 
         st.write("")
-        if st.button("Đi tới Nghiệm thu Chấm công & Thắp sáng chuỗi lửa ➔", type="primary", use_container_width=True):
+        if st.button("Đi tới Nghiệm thu Chấm công để thắp lửa ➔", type="primary", use_container_width=True):
             st.session_state.step = "4_discipline"
             st.rerun()
 
@@ -733,7 +657,7 @@ elif st.session_state.step == "3_workspace":
             if start_pomo:
                 p_bar = st.progress(0)
                 status_msg = st.empty()
-                status_msg.info("Đang đếm ngược phiên làm việc... Hãy giữ tập trung để duy trì ngọn lửa!")
+                status_msg.info("Đang đếm ngược phiên làm việc... Hãy tập trung để chuẩn bị thắp lửa!")
                 for i in range(1, 101, 20):
                     time.sleep(0.1)
                     p_bar.progress(i)
@@ -759,56 +683,38 @@ elif st.session_state.step == "3_workspace":
             found = False
             for key, desc in definitions.items():
                 if key in q_clean:
-                    st.markdown(f"""
-                    <div class="search-box">
-                        <div style="font-weight:700; color:#1E1B4B; margin-bottom:4px;">📖 Trích xuất cô đọng (&lt; 80 từ):</div>
-                        <div style="font-size:13px; color:#334155; line-height:1.5;">{desc}</div>
-                    </div>
-                    """, unsafe_allow_html=True)
+                    st.markdown(f"""<div class="search-box">
+<div style="font-weight:700; color:#1E1B4B; margin-bottom:4px;">📖 Trích xuất cô đọng (&lt; 80 từ):</div>
+<div style="font-size:13px; color:#334155; line-height:1.5;">{desc}</div>
+</div>""", unsafe_allow_html=True)
                     found = True
                     break
             if not found:
-                st.markdown(f"""
-                <div class="search-box">
-                    <div style="font-weight:700; color:#1E1B4B; margin-bottom:4px;">📖 Trích xuất cô đọng:</div>
-                    <div style="font-size:13px; color:#334155;"><b>{query_term}:</b> Khái niệm thuộc học phần AI. AI khuyến nghị đọc thêm tại mục tương ứng trong tài liệu để nắm chắc nguyên lý.</div>
-                </div>
-                """, unsafe_allow_html=True)
+                st.markdown(f"""<div class="search-box">
+<div style="font-weight:700; color:#1E1B4B; margin-bottom:4px;">📖 Trích xuất cô đọng:</div>
+<div style="font-size:13px; color:#334155;"><b>{query_term}:</b> Khái niệm thuộc học phần AI. AI khuyến nghị đọc thêm tại mục tương ứng trong tài liệu để nắm chắc nguyên lý.</div>
+</div>""", unsafe_allow_html=True)
 
 
 # ==============================================================================
 # BƯỚC 4: NGHIỆM THU KỶ LUẬT & CƠ CHẾ CHUYỂN XÁM THÍCH ỨNG
 # ==============================================================================
 elif st.session_state.step == "4_discipline":
-    st.markdown(f"""
-    <div class="hero-banner">
-        <div>
-            <div class="hero-title">🛡️ Nghiệm Thu Kỷ Luật & Chuỗi Lửa Học Tập</div>
-            <div class="hero-subtitle">Vượt qua bài kiểm tra để thắp lửa. Nếu trì hoãn, ngọn lửa sẽ chuyển xám và tái lập lịch an toàn.</div>
-        </div>
-        <div>
-            {render_streak_widget()}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+    render_top_banner("🛡️ Nghiệm Thu Kỷ Luật & Chuỗi Lửa Học Tập", "Vượt qua bài kiểm tra để thắp lửa. Nếu trì hoãn, ngọn lửa sẽ chuyển xám và tái lập lịch an toàn.")
 
     has_dead_tasks = any(t.get("status") == "dead" for t in st.session_state.schedule)
 
     # KỊCH BẢN TRÌ HOÃN: CHUỖI LỬA BỊ DẬP TẮT (CHUYỂN XÁM)
-    if has_dead_tasks or st.session_state.simulated_overdue or not st.session_state.streak_lit:
-        st.markdown(f"""
-        <div style="background:#1E293B; border-left:6px solid #EF4444; border-radius:16px; padding:24px; color:white; margin-bottom:24px;">
-            <div style="display:flex; align-items:center; gap:12px;">
-                <span style="font-size:40px;">💨</span>
-                <div>
-                    <h2 style="margin:0; font-size:22px; color:#F87171;">CHUỖI LỬA ĐÃ BỊ DẬP TẮT (CHUYỂN XÁM)!</h2>
-                    <p style="margin:4px 0 0 0; font-size:14px; color:#CBD5E1;">
-                        Bạn đã trì hoãn quá 24 giờ không hoàn thành nhiệm vụ. Chuỗi lửa học tập đã bị rơi về <b>0 NGÀY</b> và toàn bộ lộ trình cũ đã bị đóng băng!
-                    </p>
-                </div>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+    if has_dead_tasks or st.session_state.simulated_overdue or (not st.session_state.streak_lit and st.session_state.simulated_overdue):
+        st.markdown("""<div style="background:#1E293B; border-left:6px solid #EF4444; border-radius:16px; padding:22px; color:white; margin-bottom:20px;">
+<div style="display:flex; align-items:center; gap:12px;">
+<span style="font-size:36px;">💨</span>
+<div>
+<h3 style="margin:0; font-size:20px; color:#F87171;">CHUỖI LỬA ĐÃ BỊ DẬP TẮT (CHUYỂN XÁM)!</h3>
+<p style="margin:4px 0 0 0; font-size:13px; color:#CBD5E1;">Bạn đã trì hoãn quá 24 giờ không hoàn thành nhiệm vụ. Chuỗi lửa đã rơi về <b>0 NGÀY</b> và toàn bộ lộ trình cũ đã bị đóng băng!</p>
+</div>
+</div>
+</div>""", unsafe_allow_html=True)
 
         col_freeze, col_adapt = st.columns([1, 1], gap="large")
 
@@ -816,49 +722,46 @@ elif st.session_state.step == "4_discipline":
             st.markdown("#### 💀 Nhiệm vụ bị đóng băng (Dead Task):")
             for t in st.session_state.schedule:
                 if t.get("status") == "dead":
-                    st.markdown(f"""
-                    <div class="task-dead">
-                        <div style="font-weight:700; font-size:15px; color:#FCA5A5;">❌ {t['title']}</div>
-                        <div style="font-size:13px; margin-top:4px;">Phạm vi: {t['pages']} | Trạng thái: <b>ĐÃ ĐÓNG BĂNG TRO TÀN</b></div>
-                    </div>
-                    """, unsafe_allow_html=True)
+                    st.markdown(f"""<div class="task-dead">
+<div style="font-weight:700; font-size:15px; color:#FCA5A5;">❌ {t['title']}</div>
+<div style="font-size:13px; margin-top:4px;">Phạm vi: {t['pages']} | Trạng thái: <b>ĐÃ ĐÓNG BĂNG TRO TÀN</b></div>
+</div>""", unsafe_allow_html=True)
 
-            st.warning("⚠️ **Tác hại của sự trì hoãn:** Bỏ bê 1 ngày làm mất chuỗi lửa tích lũy và khiến quỹ thời gian còn lại bị thu hẹp đáng kể.")
+            st.warning("⚠️ **Hệ quả trì hoãn:** Bỏ lỡ 1 ngày làm mất chuỗi lửa tích lũy và thu hẹp quỹ thời gian còn lại.")
 
         with col_adapt:
-            st.markdown("#### 🔄 Cơ Chế Tái Lập Lịch & Thắp Lại Lửa Mới:")
-            st.write("Thay vì dồn việc Ngày 1 sang Ngày 2 làm bạn ngợp bỏ cuộc, AI sẽ tự động cứu vãn bằng cách:")
+            st.markdown("#### 🔄 Cơ Chế Tái Lập Lịch & Cơ Hội Thắp Lại Lửa:")
+            st.write("Thay vì dồn việc Ngày 1 sang Ngày 2 làm bạn ngợp bỏ cuộc, AI sẽ tự động:")
             st.markdown("""
             1. **Ép hạ bậc mục tiêu:** Tự động điều chỉnh về **Mức 2 (Pareto)** hoặc **Mức 3 (MVP Tốc Chiến)**.
-            2. **Gọt tỉa kiến thức rườm rà:** Giữ lại 60% phần cốt lõi nhất để đảm bảo qua môn an toàn.
-            3. **Khởi động chuỗi lửa mới:** Cho phép bạn bắt đầu lại ngay từ hôm nay!
+            2. **Gọt tỉa kiến thức:** Giữ lại 60% phần cốt lõi nhất để đảm bảo qua môn an toàn.
+            3. **Khởi động lại chuỗi:** Chuỗi về 0 ngày. Bạn sẽ **học buổi đầu tiên và vượt qua kiểm tra để thắp lại Ngày 1!**
             """)
 
-            if st.button("🚀 KÍCH HOẠT TÁI LẬP LỊCH THÍCH ỨNG & THẮP LẠI LỬA NGAY", type="primary", use_container_width=True):
+            if st.button("🚀 KÍCH HOẠT TÁI LẬP LỊCH THÍCH ỨNG (BẮT ĐẦU LẠI CHUỖI)", type="primary", use_container_width=True):
                 for t in st.session_state.schedule:
                     if t.get("status") == "dead":
                         t["status"] = "pending"
                         t["title"] = f"{t['title']} (Đã rút gọn Pareto)"
                         t["duration"] = 35
                 st.session_state.simulated_overdue = False
-                st.session_state.streak_lit = True   # Thắp lại ngọn lửa
-                st.session_state.streak_days = 1     # Khởi đầu chuỗi mới ngày 1
+                st.session_state.streak_lit = False  # Chưa thắp lửa ngay! Phải học xong mới thắp!
+                st.session_state.streak_days = 0     # Về 0 ngày
                 st.session_state.target_tier = "tier_3"
-                st.success("✅ ĐÃ TÁI CẤU TRÚC LỘ TRÌNH THÀNH CÔNG! Mục tiêu điều chỉnh về Mức 3 (MVP), ngọn lửa mới đã được thắp sáng!")
+                st.success("✅ ĐÃ TÁI CẤU TRÚC LỘ TRÌNH THÀNH CÔNG! Mục tiêu điều chỉnh về Mức 3 (MVP). Hãy học xong bài học để thắp lại ngọn lửa Ngày 1!")
                 time.sleep(1.5)
                 st.session_state.step = "3_workspace"
                 st.rerun()
 
     else:
         # CHẤM CÔNG XÁC THỰC BÌNH THƯỜNG ĐỂ THẮP SÁNG CHUỖI LỬA
-        st.markdown(f"""
-        <div style="background:#FFF7ED; border:1px solid #FFEDD5; border-left:5px solid #F97316; border-radius:12px; padding:16px; margin-bottom:20px;">
-            <div style="font-weight:700; color:#C2410C; font-size:16px;">🔥 THẮP SÁNG NGỌN LỬA HỌC TẬP HÔM NAY</div>
-            <div style="font-size:13px; color:#9A3412; margin-top:2px;">
-                Bạn đang có chuỗi <b>{st.session_state.streak_days} ngày liên tiếp</b>. Trả lời đúng câu hỏi dưới đây để duy trì và tăng chuỗi lửa lên <b>{st.session_state.streak_days + 1} ngày</b>!
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+        target_next_day = st.session_state.streak_days + 1
+        st.markdown(f"""<div style="background:#FFF7ED; border:1px solid #FFEDD5; border-left:5px solid #F97316; border-radius:12px; padding:16px; margin-bottom:20px;">
+<div style="font-weight:700; color:#C2410C; font-size:16px;">🔥 THẮP SÁNG NGỌN LỬA HỌC TẬP HÔM NAY</div>
+<div style="font-size:13px; color:#9A3412; margin-top:2px;">
+{'Bạn chưa có chuỗi lửa (0 ngày). Vượt qua bài kiểm tra hôm nay để <b>chính thức thắp sáng ngọn lửa NGÀY 1!</b>' if st.session_state.streak_days == 0 else f'Bạn đang duy trì chuỗi <b>{st.session_state.streak_days} ngày liên tiếp</b>. Trả lời đúng để nâng chuỗi lên <b>{target_next_day} ngày!</b>'}
+</div>
+</div>""", unsafe_allow_html=True)
 
         task_today = st.session_state.schedule[0]
 
@@ -879,25 +782,24 @@ elif st.session_state.step == "4_discipline":
                     ]
                 )
 
-                btn_confirm = st.form_submit_button("🔥 Xác thực & Thắp Sáng Chuỗi Lửa Hôm Nay ➔", type="primary", use_container_width=True)
+                btn_label = "🔥 Xác thực & Thắp Sáng Ngọn Lửa Ngày 1 ➔" if st.session_state.streak_days == 0 else f"🔥 Xác thực & Tăng Chuỗi Lên {target_next_day} Ngày ➔"
+                btn_confirm = st.form_submit_button(btn_label, type="primary", use_container_width=True)
                 if btn_confirm:
                     if "B. Hiện tượng đối xứng" in ans_user:
                         task_today["status"] = "completed"
                         task_today["checkout_verified"] = True
                         st.session_state.streak_days += 1
                         st.session_state.streak_lit = True
-                        st.success(f"🎉 CHÚC MỪNG! Đáp án chính xác tuyệt đối. Bạn đã nâng chuỗi lửa lên {st.session_state.streak_days} NGÀY LIÊN TIẾP! 🔥🔥🔥")
+                        st.success(f"🎉 CHÚC MỪNG! Đáp án chính xác 100%. Bạn đã chính thức thắp sáng ngọn lửa {st.session_state.streak_days} NGÀY LIÊN TIẾP! 🔥🔥🔥")
                         st.balloons()
                     else:
                         st.error("❌ Câu trả lời chưa chính xác. AI phát hiện bạn chưa nắm vững phần này. Vui lòng đọc lại trước khi nghiệm thu!")
 
         if task_today.get("status") == "completed":
-            st.markdown(f"""
-            <div class="task-completed">
-                <div style="font-weight:800; color:#059669; font-size:17px;">🔥 CHUỖI LỬA ĐẠT MỐC {st.session_state.streak_days} NGÀY!</div>
-                <div style="font-size:13px; color:#065F46; margin-top:4px;">Bạn đã hoàn thành xuất sắc nhiệm vụ hôm nay. Hãy duy trì đà tập trung này vào ngày mai nhé!</div>
-            </div>
-            """, unsafe_allow_html=True)
+            st.markdown(f"""<div class="task-completed">
+<div style="font-weight:800; color:#059669; font-size:17px;">🔥 CHUỖI LỬA ĐÃ ĐƯỢC THẮP SÁNG: {st.session_state.streak_days} NGÀY LIÊN TIẾP!</div>
+<div style="font-size:13px; color:#065F46; margin-top:4px;">Bạn đã hoàn thành xuất sắc bài học hôm nay. Hãy duy trì ngọn lửa này vào ngày mai nhé!</div>
+</div>""", unsafe_allow_html=True)
             
             if st.button("Quay lại Không Gian Học Tập ➔"):
                 st.session_state.step = "3_workspace"
