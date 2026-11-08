@@ -7,7 +7,9 @@
 ## 1. Triết Lý Thiết Kế Giao Diện: Zero-Distraction UI
 Để giải quyết tận gốc hội chứng phân mảnh chú ý và sự trì hoãn, giao diện Frontend của hệ thống AI.G9 được thiết kế dựa trên 3 nguyên tắc cốt lõi:
 1. **Giao diện khép kín (Self-contained Workspace):** Toàn bộ việc đọc nhiệm vụ, đếm thời gian tập trung (Pomodoro 25 phút) và tra cứu thuật ngữ diễn ra ngay trên một màn hình duy nhất, triệt tiêu nhu cầu mở tab trình duyệt mới.
-2. **Minh bạch tải nhận thức (Cognitive Transparency):** Trực quan hóa tỷ lệ phần trăm giữa thời gian tối thiểu để nắm vững kiến thức ($T_{min}$) và quỹ thời gian thực tế ($T_{avail}$). Khi phát hiện nguy cơ quá tải, hệ thống khóa cứng các mục tiêu ảo tưởng để bảo vệ người học.
+2. **Minh bạch tải nhận thức & Cơ chế Gamification Chuỗi Lửa (Focus Streak):** 
+   - Trực quan hóa tỷ lệ phần trăm giữa thời gian tối thiểu để nắm vững kiến thức ($T_{min}$) và quỹ thời gian thực tế ($T_{avail}$). Khi phát hiện nguy cơ quá tải, hệ thống khóa cứng các mục tiêu ảo tưởng để bảo vệ người học.
+   - **Chuỗi Lửa Tập Trung (Phong cách Duolingo / TikTok Streak):** Khuyến khích người học duy trì việc học hàng ngày bằng huy hiệu Chuỗi Lửa rực cháy. Khi hoàn thành bài học và vượt qua kiểm tra nghiệm thu, chuỗi lửa được tăng thêm 1 ngày. Nếu trì hoãn bỏ bê quá 24h, ngọn lửa bị dập tắt chuyển sang màu xám tro tàn (Dead Task) và hệ thống ép tái lập lịch thích ứng.
 3. **Kỷ luật trực quan (Visual Discipline):** Trạng thái nhiệm vụ được phân định bằng màu sắc trực quan:
    - 🔵 **Màu Xanh lam (Active):** Nhiệm vụ được giao trong ngày.
    - 🟢 **Màu Xanh lá (Completed):** Nhiệm vụ đã vượt qua bài chấm công xác thực kiến thức.
