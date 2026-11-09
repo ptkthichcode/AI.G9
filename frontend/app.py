@@ -1,6 +1,18 @@
 import streamlit as st
 import datetime
 import time
+import os
+import sys
+
+# Thêm thư mục hiện tại vào đường dẫn import
+sys.path.append(os.path.dirname(__file__))
+from auth_db import (
+    init_db, register_user, login_user, 
+    load_user_data, save_user_data
+)
+
+# Khởi tạo cơ sở dữ liệu SQLite cục bộ
+init_db()
 
 # ==============================================================================
 # HỆ THỐNG LẬP LỊCH THÍCH ỨNG & CHỐNG TRÌ HOÃN TÍCH HỢP AI (PLANPULSE AI)
@@ -41,7 +53,31 @@ st.markdown("""<style>
     font-weight: 400;
 }
 
-/* HUY HIỆU CHUỖI LỬA (SIDEBAR CHÍNH DIỆN) */
+/* User Profile Badge */
+.user-profile-card {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.user-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #4F46E5;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 16px;
+}
+
+/* HUY HIỆU CHUỖI LỬA */
 .streak-badge-active {
     background: linear-gradient(135deg, #FF6B00 0%, #FF3D00 100%);
     color: white;
@@ -179,48 +215,107 @@ st.markdown("""<style>
 </style>""", unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
-# 2. KHỞI TẠO STATE
+# QUẢN LÝ PHIÊN ĐĂNG NHẬP (USER SESSION)
 # ------------------------------------------------------------------------------
-if "step" not in st.session_state:
-    st.session_state.step = "1_input"
+if "current_user" not in st.session_state:
+    st.session_state.current_user = None
 
-if "mode" not in st.session_state:
-    st.session_state.mode = "study"
+def persist_current_user_state():
+    """Hàm tự động lưu toàn bộ dữ liệu phiên của user vào Database SQLite"""
+    if st.session_state.current_user:
+        save_user_data(
+            user_id=st.session_state.current_user["id"],
+            streak_days=st.session_state.streak_days,
+            streak_lit=st.session_state.streak_lit,
+            target_tier=st.session_state.target_tier,
+            deadline_date=st.session_state.deadline_date,
+            daily_time_budget=st.session_state.daily_time_budget,
+            sections=st.session_state.sections,
+            schedule=st.session_state.schedule,
+            simulated_overdue=st.session_state.simulated_overdue,
+            step=st.session_state.step
+        )
 
-if "study_status" not in st.session_state:
-    st.session_state.study_status = "continue"
+# ==============================================================================
+# MÀN HÌNH ĐĂNG NHẬP / ĐĂNG KÝ (NẾU CHƯA ĐĂNG NHẬP)
+# ==============================================================================
+if st.session_state.current_user is None:
+    st.markdown("""
+    <div style="text-align:center; margin-top:20px; margin-bottom:30px;">
+        <div style="background:#4F46E5; color:white; width:54px; height:54px; border-radius:16px; display:inline-flex; align-items:center; justify-content:center; font-weight:800; font-size:28px; box-shadow:0 8px 20px rgba(79,70,229,0.35);">⚡</div>
+        <h1 style="color:#1E1B4B; margin-top:12px; margin-bottom:4px; font-weight:800;">PlanPulse AI</h1>
+        <p style="color:#64748B; font-size:15px;">Hệ thống Lập lịch Thích ứng & Chống Trì hoãn Tích hợp AI</p>
+    </div>
+    """, unsafe_allow_html=True)
 
-if "deadline_date" not in st.session_state:
-    st.session_state.deadline_date = datetime.date.today() + datetime.timedelta(days=3)
+    c_auth1, c_auth2, c_auth3 = st.columns([1, 1.2, 1])
+    with c_auth2:
+        with st.container(border=True):
+            tab_login, tab_register = st.tabs(["🔑 Đăng Nhập", "📝 Đăng Ký Tài Khoản"])
+            
+            # --- TAB 1: ĐĂNG NHẬP ---
+            with tab_login:
+                st.markdown("#### Đăng nhập vào không gian học tập của bạn")
+                with st.form("login_form"):
+                    login_username = st.text_input("Tên đăng nhập:", placeholder="VD: nguyenvan_a")
+                    login_password = st.text_input("Mật khẩu:", type="password", placeholder="Nhập mật khẩu...")
+                    submit_login = st.form_submit_button("Đăng nhập ngay ➔", type="primary", use_container_width=True)
+                    
+                    if submit_login:
+                        success, res = login_user(login_username, login_password)
+                        if success:
+                            st.session_state.current_user = res
+                            # Tải dữ liệu học tập riêng của user này từ database
+                            user_data = load_user_data(res["id"])
+                            if user_data:
+                                st.session_state.streak_days = user_data["streak_days"]
+                                st.session_state.streak_lit = user_data["streak_lit"]
+                                st.session_state.target_tier = user_data["target_tier"]
+                                st.session_state.deadline_date = user_data["deadline_date"]
+                                st.session_state.daily_time_budget = user_data["daily_time_budget"]
+                                st.session_state.sections = user_data["sections"]
+                                st.session_state.schedule = user_data["schedule"]
+                                st.session_state.simulated_overdue = user_data["simulated_overdue"]
+                                st.session_state.step = user_data["step"]
+                            st.success(f"Chào mừng bạn trở lại, **{res['full_name']}**!")
+                            time.sleep(0.8)
+                            st.rerun()
+                        else:
+                            st.error(res)
 
-if "daily_time_budget" not in st.session_state:
-    st.session_state.daily_time_budget = 2.0
+            # --- TAB 2: ĐĂNG KÝ ---
+            with tab_register:
+                st.markdown("#### Tạo tài khoản mới để cá nhân hóa dữ liệu")
+                with st.form("register_form"):
+                    reg_fullname = st.text_input("Họ và tên:", placeholder="VD: Nguyễn Văn A")
+                    reg_username = st.text_input("Tên đăng nhập mới:", placeholder="VD: sinhvien_01")
+                    reg_pwd = st.text_input("Mật khẩu:", type="password", placeholder="Tối thiểu 6 ký tự")
+                    reg_pwd_confirm = st.text_input("Xác nhận mật khẩu:", type="password", placeholder="Nhập lại mật khẩu")
+                    submit_reg = st.form_submit_button("Tạo tài khoản mới ➔", type="primary", use_container_width=True)
+                    
+                    if submit_reg:
+                        if reg_pwd != reg_pwd_confirm:
+                            st.error("Mật khẩu xác nhận không trùng khớp!")
+                        else:
+                            success, msg = register_user(reg_username, reg_pwd, reg_fullname)
+                            if success:
+                                st.success(msg)
+                            else:
+                                st.error(msg)
 
-# QUY TẮC CHUỖI LỬA:
-# - Bắt đầu từ 0 ngày, chưa thắp lửa (streak_lit = False)
-# - Ngày 1: "NGÀY 1: THẮP CHUỖI"
-# - Ngày 2 trở đi: "{streak_days} NGÀY LIÊN TIẾP"
-# - Trì hoãn: Chuỗi về 0, ngọn lửa bị dập tắt (Chuyển Xám)
-if "streak_days" not in st.session_state:
-    st.session_state.streak_days = 0
+        st.markdown("""
+        <div style="background:#F8FAFC; border:1px solid #E2E8F0; padding:16px; border-radius:12px; margin-top:20px; font-size:13px; color:#475569;">
+            🔒 <b>Bảo mật & Phân quyền dữ liệu:</b> Mỗi tài khoản sở hữu một cơ sở dữ liệu riêng biệt. Chuỗi lửa, bài tập và lịch trình được mã hóa và bảo lưu độc lập 100%, không bao giờ bị lẫn lộn giữa các người dùng.
+        </div>
+        """, unsafe_allow_html=True)
+    st.stop()
 
-if "streak_lit" not in st.session_state:
-    st.session_state.streak_lit = False
 
-if "simulated_overdue" not in st.session_state:
-    st.session_state.simulated_overdue = False
+# ==============================================================================
+# PHẦN GIAO DIỆN CHÍNH KHI ĐÃ ĐĂNG NHẬP THÀNH CÔNG
+# ==============================================================================
 
-# Kiến thức bóc tách
-if "sections" not in st.session_state:
-    st.session_state.sections = [
-        {"id": 1, "title": "Khái niệm Mạng Nơ-ron & Perceptron", "pages": "Trang 1-20", "difficulty": "Dễ", "duration": 30, "deducted": False},
-        {"id": 2, "title": "Mạng nhiều tầng MLP & Forward Propagation", "pages": "Trang 21-45", "difficulty": "Trung bình", "duration": 60, "deducted": False},
-        {"id": 3, "title": "Thuật toán Lan truyền ngược Backpropagation", "pages": "Trang 46-75", "difficulty": "Khó", "duration": 90, "deducted": False},
-        {"id": 4, "title": "Kỹ thuật Regularization & Dropout chống Overfitting", "pages": "Trang 76-95", "difficulty": "Trung bình", "duration": 45, "deducted": False},
-        {"id": 5, "title": "Kiến trúc Mạng Tích chập CNN cho Thị giác máy", "pages": "Trang 96-130", "difficulty": "Khó", "duration": 105, "deducted": False}
-    ]
-
-# Quiz chẩn đoán đầu vào
+# Khởi tạo câu hỏi chẩn đoán
 if "diagnostic_questions" not in st.session_state:
     st.session_state.diagnostic_questions = [
         {
@@ -243,49 +338,8 @@ if "diagnostic_questions" not in st.session_state:
         }
     ]
 
-if "target_tier" not in st.session_state:
-    st.session_state.target_tier = "tier_2"
-
-# Lịch trình hàng ngày
-if "schedule" not in st.session_state:
-    st.session_state.schedule = [
-        {
-            "id": "task_1",
-            "day": 1,
-            "date": "Hôm nay",
-            "title": "Chương 2: Mạng Nơ-ron Nhiều Tầng MLP & Forward Propagation",
-            "pages": "Trang 21 - 45 (Slide 15-30)",
-            "duration": 60,
-            "focus": "Hiểu cấu trúc tầng ẩn (hidden layer), phép nhân ma trận trọng số W và vector bias b.",
-            "status": "pending",
-            "checkout_verified": False
-        },
-        {
-            "id": "task_2",
-            "day": 2,
-            "date": "Ngày mai",
-            "title": "Chương 3: Thuật toán Lan truyền ngược Backpropagation",
-            "pages": "Trang 46 - 75 (Slide 31-50)",
-            "duration": 75,
-            "focus": "Nắm vững cách tính sai số delta tầng ra và lan truyền ngược gradient về từng tầng ẩn.",
-            "status": "pending",
-            "checkout_verified": False
-        },
-        {
-            "id": "task_3",
-            "day": 3,
-            "date": "Ngày 3",
-            "title": "Chương 4: Regularization & Tối ưu hóa SGD/Adam",
-            "pages": "Trang 76 - 95",
-            "duration": 45,
-            "focus": "Hiểu kỹ thuật L2 Regularization, cơ chế Dropout và phương pháp giảm thiểu Overfitting.",
-            "status": "pending",
-            "checkout_verified": False
-        }
-    ]
-
 # ------------------------------------------------------------------------------
-# HÀM RENDER HUY HIỆU CHUỖI LỬA CHUẨN XÁC
+# HÀM RENDER HUY HIỆU CHUỖI LỬA
 # ------------------------------------------------------------------------------
 def get_streak_html():
     if st.session_state.simulated_overdue:
@@ -303,12 +357,11 @@ def get_streak_html():
         return '<div class="streak-badge-zero"><span style="font-size:22px;">⚪</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">0 NGÀY (CHƯA THẮP LỬA)</div><div style="font-size:10px; color:#64748B;">HỌC XONG ĐỂ LÊN NGÀY 1</div></div></div>'
 
 def render_top_banner(title, subtitle):
-    # Khung tiêu đề gọn gàng, không lặp lại chuỗi lửa
     html = f'<div class="hero-banner"><div class="hero-title">{title}</div><div class="hero-subtitle">{subtitle}</div></div>'
     st.markdown(html, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
-# THANH BÊN (SIDEBAR) - NƠI DUY NHẤT HIỂN THỊ CHUỖI LỬA
+# THANH BÊN (SIDEBAR) VỚI THÔNG TIN USER RIÊNG BIỆT
 # ------------------------------------------------------------------------------
 with st.sidebar:
     st.markdown("""<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
@@ -316,7 +369,25 @@ with st.sidebar:
 <div><div style="font-weight:800; font-size:18px; color:#1E1B4B; line-height:1.2;">PlanPulse AI</div><div style="font-size:12px; color:#64748B;">Lập lịch thích ứng & Chống trì hoãn</div></div>
 </div>""", unsafe_allow_html=True)
     
-    # CHUỖI LỬA ĐẶT DUY NHẤT Ở GÓC TRÁI SIDEBAR
+    # THÔNG TIN TÀI KHOẢN ĐANG ĐĂNG NHẬP
+    current_u = st.session_state.current_user
+    first_letter = current_u["full_name"][:1].upper() if current_u else "U"
+    st.markdown(f"""
+    <div class="user-profile-card">
+        <div class="user-avatar">{first_letter}</div>
+        <div style="flex-grow:1; overflow:hidden;">
+            <div style="font-weight:700; font-size:13px; color:#1E293B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{current_u['full_name']}</div>
+            <div style="font-size:11px; color:#64748B;">@{current_u['username']}</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if st.button("🚪 Đăng xuất tài khoản", use_container_width=True):
+        persist_current_user_state()
+        st.session_state.current_user = None
+        st.rerun()
+
+    # HUY HIỆU CHUỖI LỬA
     st.markdown(get_streak_html(), unsafe_allow_html=True)
     st.write("---")
 
@@ -336,16 +407,17 @@ with st.sidebar:
     )
     if choice != st.session_state.step:
         st.session_state.step = choice
+        persist_current_user_state()
         st.rerun()
 
     st.write("---")
     st.markdown("##### 🧪 Thử Nghiệm Chuỗi Lửa (Test Nhanh)")
 
-    # Nút trải nghiệm tăng chuỗi sang ngày tiếp theo (Ngày 2, Ngày 3...)
     if st.button("⏩ Giả lập học tiếp (Tăng ngày 2, 3...)", use_container_width=True):
         st.session_state.streak_days += 1
         st.session_state.streak_lit = True
         st.session_state.simulated_overdue = False
+        persist_current_user_state()
         st.rerun()
 
     if st.button("🚨 Giả lập Trì hoãn 24h (Dập tắt lửa)", use_container_width=True, type="secondary"):
@@ -356,6 +428,7 @@ with st.sidebar:
             if t["day"] == 1 and t["status"] != "completed":
                 t["status"] = "dead"
         st.session_state.step = "4_discipline"
+        persist_current_user_state()
         st.rerun()
 
     if st.button("🔄 Đặt lại Ban đầu (0 ngày)", use_container_width=True):
@@ -369,11 +442,12 @@ with st.sidebar:
             t["checkout_verified"] = False
         st.session_state.target_tier = "tier_2"
         st.session_state.step = "1_input"
+        persist_current_user_state()
         st.rerun()
 
     st.write("---")
     st.markdown("""<div style="font-size:12px; color:#64748B; background:#F8FAFC; padding:12px; border-radius:10px; border:1px solid #E2E8F0;">
-💡 <b>Quy luật Chuỗi Lửa:</b> Bắt đầu từ <b>0 ngày</b>. Hoàn thành bài học để lên <b>Ngày 1: Thắp chuỗi</b>. Duy trì các ngày sau để lên <b>2 ngày liên tiếp</b>, <b>3 ngày liên tiếp</b>... Nếu bỏ bê 24h, lửa bị dập tắt về 0 ngày!
+💡 <b>Dữ liệu được lưu vĩnh viễn:</b> Tiến độ và ngọn lửa được ghi tự động vào cơ sở dữ liệu cho tài khoản của bạn.
 </div>""", unsafe_allow_html=True)
 
 
@@ -381,7 +455,7 @@ with st.sidebar:
 # BƯỚC 1: NẠP TÀI LIỆU, BÓC TÁCH KNOWLEDGE MAP & QUIZ KHẤU TRỪ
 # ==============================================================================
 if st.session_state.step == "1_input":
-    render_top_banner("📥 Nạp Tài Liệu & Đánh Giá Năng Lực Ban Đầu", "Bóc tách khối lượng công việc, đo lường độ khó và loại bỏ những phần bạn đã nắm vững.")
+    render_top_banner("📥 Nạp Tài Liệu & Đánh Giá Năng Lực Ban Đầu", f"Xin chào {current_u['full_name']}, hãy thiết lập lộ trình học tập cá nhân hóa của bạn.")
 
     c_left, c_right = st.columns([1.1, 1], gap="large")
 
@@ -393,7 +467,6 @@ if st.session_state.step == "1_input":
             options=["Học & Ôn tập lý thuyết", "Chạy Deadline Dự án / Bài tập lớn"],
             default="Học & Ôn tập lý thuyết"
         )
-        st.session_state.mode = "study" if "Lý thuyết" in str(mode_choice) else "project"
 
         st.session_state.study_status = st.radio(
             "Trạng thái tiến độ bài học:",
@@ -424,6 +497,7 @@ if st.session_state.step == "1_input":
                 "Thời gian bạn có thể học mỗi ngày:", 
                 min_value=0.5, max_value=8.0, value=st.session_state.daily_time_budget, step=0.5, format="%.1f giờ"
             )
+        persist_current_user_state()
 
     with c_right:
         st.markdown("#### 2. Bản Đồ Cấu Trúc Bóc Tách (Knowledge Map)")
@@ -454,6 +528,7 @@ if st.session_state.step == "1_input":
         st.info("💡 Bạn đang ở chế độ **Mới bắt đầu**: Hệ thống giữ nguyên 100% tài liệu để xây dựng lộ trình đầy đủ từ nền tảng.")
         if st.button("Tiếp tục sang Bước 2: Kiểm tra Cổng Khả Thi ➔", type="primary", use_container_width=True):
             st.session_state.step = "2_feasibility"
+            persist_current_user_state()
             st.rerun()
     else:
         st.markdown("### 📝 Quiz Chẩn Đoán Khấu Trừ (Diagnostic Assessment)")
@@ -483,6 +558,7 @@ if st.session_state.step == "1_input":
                                 sec["deducted"] = True
                 
                 st.success(f"🎉 Xuất sắc! Bạn đã vượt qua {passed_count}/{len(st.session_state.diagnostic_questions)} câu. Các phần tương ứng đã được tự động khấu trừ khỏi lịch học.")
+                persist_current_user_state()
                 time.sleep(1)
                 st.session_state.step = "2_feasibility"
                 st.rerun()
@@ -560,6 +636,7 @@ elif st.session_state.step == "2_feasibility":
 </div>""", unsafe_allow_html=True)
             if st.button("Chọn Gói Mức 1 (A/A+)", type="primary" if is_active else "secondary", use_container_width=True):
                 st.session_state.target_tier = "tier_1"
+                persist_current_user_state()
                 st.rerun()
 
     # MỨC 2: PARETO
@@ -580,6 +657,7 @@ elif st.session_state.step == "2_feasibility":
 </div>""", unsafe_allow_html=True)
         if st.button("Chọn Gói Mức 2 (Pareto)", type="primary" if is_active else "secondary", use_container_width=True):
             st.session_state.target_tier = "tier_2"
+            persist_current_user_state()
             st.rerun()
 
     # MỨC 3: MVP
@@ -600,6 +678,7 @@ elif st.session_state.step == "2_feasibility":
 </div>""", unsafe_allow_html=True)
         if st.button("Chọn Gói Mức 3 (MVP)", type="primary" if is_active else "secondary", use_container_width=True):
             st.session_state.target_tier = "tier_3"
+            persist_current_user_state()
             st.rerun()
 
     st.write("---")
@@ -607,10 +686,12 @@ elif st.session_state.step == "2_feasibility":
     with c_back:
         if st.button("⬅️ Quay lại Bước 1: Nạp tài liệu"):
             st.session_state.step = "1_input"
+            persist_current_user_state()
             st.rerun()
     with c_forward:
         if st.button("Bắt đầu Không Gian Học Tập ➔", type="primary", use_container_width=True):
             st.session_state.step = "3_workspace"
+            persist_current_user_state()
             st.rerun()
 
 
@@ -622,7 +703,6 @@ elif st.session_state.step == "3_workspace":
 
     col_tasks, col_tools = st.columns([1.1, 0.9], gap="large")
 
-    # CỘT TRÁI: DANH SÁCH LỘ TRÌNH THEO NGÀY
     with col_tasks:
         st.markdown("#### 📋 Lộ Trình Công Việc Theo Ngày")
         
@@ -652,11 +732,10 @@ elif st.session_state.step == "3_workspace":
         st.write("")
         if st.button("Đi tới Nghiệm thu Chấm công để thắp lửa ➔", type="primary", use_container_width=True):
             st.session_state.step = "4_discipline"
+            persist_current_user_state()
             st.rerun()
 
-    # CỘT PHẢI: ĐỒNG HỒ POMODORO + TRA CỨU TẠI CHỖ
     with col_tools:
-        # 1. ĐỒNG HỒ POMODORO
         st.markdown("#### ⏱️ Đồng Hồ Pomodoro 25 Phút")
         with st.container(border=True):
             st.markdown('<div class="timer-display">25:00</div>', unsafe_allow_html=True)
@@ -681,7 +760,6 @@ elif st.session_state.step == "3_workspace":
                 st.balloons()
 
         st.write("")
-        # 2. KHUNG TRA CỨU TẠI CHỖ (ZERO-DISTRACTION SEARCH)
         st.markdown("#### 🔍 Tra Cứu Nhanh Tại Chỗ (Zero-Distraction Search)")
         st.caption("Gõ từ khóa bạn chưa hiểu rõ. AI sẽ trích xuất định nghĩa cô đọng dưới 80 từ ngay từ tài liệu:")
 
@@ -764,6 +842,7 @@ elif st.session_state.step == "4_discipline":
                 st.session_state.streak_lit = False
                 st.session_state.streak_days = 0
                 st.session_state.target_tier = "tier_3"
+                persist_current_user_state()
                 st.success("✅ ĐÃ TÁI CẤU TRÚC LỘ TRÌNH THÀNH CÔNG! Mục tiêu điều chỉnh về Mức 3 (MVP). Hãy học xong bài học để thắp lại ngọn lửa Ngày 1!")
                 time.sleep(1.5)
                 st.session_state.step = "3_workspace"
@@ -806,6 +885,7 @@ elif st.session_state.step == "4_discipline":
                         task_today["checkout_verified"] = True
                         st.session_state.streak_days += 1
                         st.session_state.streak_lit = True
+                        persist_current_user_state()
                         if st.session_state.streak_days == 1:
                             st.success("🎉 CHÚC MỪNG! Đáp án chính xác 100%. Bạn đã chính thức thắp sáng NGÀY 1: THẮP CHUỖI! 🔥")
                         else:
@@ -823,4 +903,5 @@ elif st.session_state.step == "4_discipline":
             
             if st.button("Quay lại Không Gian Học Tập ➔"):
                 st.session_state.step = "3_workspace"
+                persist_current_user_state()
                 st.rerun()
