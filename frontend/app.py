@@ -8,10 +8,11 @@ import sys
 sys.path.append(os.path.dirname(__file__))
 from auth_db import (
     init_db, register_user, login_user, 
-    load_user_data, save_user_data
+    load_user_data, save_user_data,
+    get_all_users_for_admin, delete_user_by_admin, reset_all_test_data_by_admin
 )
 
-# Khởi tạo cơ sở dữ liệu SQLite cục bộ
+# Khởi tạo cơ sở dữ liệu SQLite cục bộ (kèm tài khoản admin mặc định: admin / admin123)
 init_db()
 
 # ==============================================================================
@@ -146,7 +147,7 @@ st.markdown("""<style>
     cursor: not-allowed;
 }
 
-/* Huy hiệu độ khó */
+/* Huy hiệu */
 .badge {
     padding: 4px 10px;
     border-radius: 20px;
@@ -253,11 +254,10 @@ if st.session_state.current_user is None:
         with st.container(border=True):
             tab_login, tab_register = st.tabs(["🔑 Đăng Nhập", "📝 Đăng Ký Tài Khoản"])
             
-            # --- TAB 1: ĐĂNG NHẬP ---
             with tab_login:
                 st.markdown("#### Đăng nhập vào không gian học tập của bạn")
                 with st.form("login_form"):
-                    login_username = st.text_input("Tên đăng nhập:", placeholder="VD: nguyenvan_a")
+                    login_username = st.text_input("Tên đăng nhập:", placeholder="VD: admin hoặc sinhvien_01")
                     login_password = st.text_input("Mật khẩu:", type="password", placeholder="Nhập mật khẩu...")
                     submit_login = st.form_submit_button("Đăng nhập ngay ➔", type="primary", use_container_width=True)
                     
@@ -265,7 +265,6 @@ if st.session_state.current_user is None:
                         success, res = login_user(login_username, login_password)
                         if success:
                             st.session_state.current_user = res
-                            # Tải dữ liệu học tập riêng của user này từ database
                             user_data = load_user_data(res["id"])
                             if user_data:
                                 st.session_state.streak_days = user_data["streak_days"]
@@ -282,8 +281,9 @@ if st.session_state.current_user is None:
                             st.rerun()
                         else:
                             st.error(res)
+                            
+                st.caption("💡 *Tài khoản Quản trị viên mẫu:* Tên đăng nhập `admin` | Mật khẩu `admin123`")
 
-            # --- TAB 2: ĐĂNG KÝ ---
             with tab_register:
                 st.markdown("#### Tạo tài khoản mới để cá nhân hóa dữ liệu")
                 with st.form("register_form"):
@@ -305,17 +305,16 @@ if st.session_state.current_user is None:
 
         st.markdown("""
         <div style="background:#F8FAFC; border:1px solid #E2E8F0; padding:16px; border-radius:12px; margin-top:20px; font-size:13px; color:#475569;">
-            🔒 <b>Bảo mật & Phân quyền dữ liệu:</b> Mỗi tài khoản sở hữu một cơ sở dữ liệu riêng biệt. Chuỗi lửa, bài tập và lịch trình được mã hóa và bảo lưu độc lập 100%, không bao giờ bị lẫn lộn giữa các người dùng.
+            🔒 <b>Bảo mật & Phân quyền dữ liệu:</b> Mỗi tài khoản sở hữu cơ sở dữ liệu riêng. Chuỗi lửa, bài tập và lịch trình được mã hóa và lưu trữ độc lập 100%.
         </div>
         """, unsafe_allow_html=True)
     st.stop()
 
 
 # ==============================================================================
-# PHẦN GIAO DIỆN CHÍNH KHI ĐÃ ĐĂNG NHẬP THÀNH CÔNG
+# PHẦN GIAO DIỆN CHÍNH KHI ĐÃ ĐĂNG NHẬP
 # ==============================================================================
 
-# Khởi tạo câu hỏi chẩn đoán
 if "diagnostic_questions" not in st.session_state:
     st.session_state.diagnostic_questions = [
         {
@@ -338,9 +337,6 @@ if "diagnostic_questions" not in st.session_state:
         }
     ]
 
-# ------------------------------------------------------------------------------
-# HÀM RENDER HUY HIỆU CHUỖI LỬA
-# ------------------------------------------------------------------------------
 def get_streak_html():
     if st.session_state.simulated_overdue:
         return '<div class="streak-badge-dead"><span style="font-size:22px;">💨</span><div><div style="font-size:14px; font-weight:800; line-height:1.1;">0 NGÀY (MẤT CHUỖI)</div><div style="font-size:10px; color:#CBD5E1;">ĐÃ BỊ DẬP TẮT (CHUYỂN XÁM)</div></div></div>'
@@ -361,7 +357,7 @@ def render_top_banner(title, subtitle):
     st.markdown(html, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
-# THANH BÊN (SIDEBAR) VỚI THÔNG TIN USER RIÊNG BIỆT
+# THANH BÊN (SIDEBAR) VỚI QUYỀN ADMIN PORTAL
 # ------------------------------------------------------------------------------
 with st.sidebar:
     st.markdown("""<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
@@ -369,14 +365,19 @@ with st.sidebar:
 <div><div style="font-weight:800; font-size:18px; color:#1E1B4B; line-height:1.2;">PlanPulse AI</div><div style="font-size:12px; color:#64748B;">Lập lịch thích ứng & Chống trì hoãn</div></div>
 </div>""", unsafe_allow_html=True)
     
-    # THÔNG TIN TÀI KHOẢN ĐANG ĐĂNG NHẬP
     current_u = st.session_state.current_user
     first_letter = current_u["full_name"][:1].upper() if current_u else "U"
+    is_admin = (current_u.get("role") == "admin")
+    
+    role_badge = '<span class="badge" style="background:#FEF3C7; color:#B45309; margin-left:6px;">ADMIN</span>' if is_admin else '<span class="badge" style="background:#E0E7FF; color:#4338CA; margin-left:6px;">HỌC VIÊN</span>'
+    
     st.markdown(f"""
     <div class="user-profile-card">
         <div class="user-avatar">{first_letter}</div>
         <div style="flex-grow:1; overflow:hidden;">
-            <div style="font-weight:700; font-size:13px; color:#1E293B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{current_u['full_name']}</div>
+            <div style="font-weight:700; font-size:13px; color:#1E293B; display:flex; align-items:center;">
+                {current_u['full_name']} {role_badge}
+            </div>
             <div style="font-size:11px; color:#64748B;">@{current_u['username']}</div>
         </div>
     </div>
@@ -387,7 +388,6 @@ with st.sidebar:
         st.session_state.current_user = None
         st.rerun()
 
-    # HUY HIỆU CHUỖI LỬA
     st.markdown(get_streak_html(), unsafe_allow_html=True)
     st.write("---")
 
@@ -397,6 +397,13 @@ with st.sidebar:
         "3_workspace": "🎯 Bước 3: Không Gian Làm Việc",
         "4_discipline": "🛡️ Bước 4: Nghiệm Thu & Thích Ứng"
     }
+    
+    # NẾU LÀ ADMIN: THÊM TAB QUẢN TRỊ VIÊN
+    if is_admin:
+        nav_options["admin_portal"] = "👑 Quản Trị Hệ Thống (Admin)"
+
+    if st.session_state.step not in nav_options:
+        st.session_state.step = "1_input"
 
     current_idx = list(nav_options.keys()).index(st.session_state.step)
     choice = st.radio(
@@ -445,16 +452,72 @@ with st.sidebar:
         persist_current_user_state()
         st.rerun()
 
+
+# ==============================================================================
+# TRANG DÀNH CHO ADMIN: QUẢN LÝ TẤT CẢ TÀI KHOẢN & DỮ LIỆU
+# ==============================================================================
+if st.session_state.step == "admin_portal" and is_admin:
+    render_top_banner("👑 Bảng Điều Khiển Quản Trị Hệ Thống (Admin Portal)", "Giám sát toàn bộ học viên, quản lý tiến độ và xóa dữ liệu thử nghiệm sau khi kiểm thử xong.")
+
+    all_users = get_all_users_for_admin()
+    total_u = len(all_users)
+    active_streak_count = sum(1 for u in all_users if (u.get("streak_days") or 0) > 0 and not u.get("simulated_overdue"))
+    dead_streak_count = sum(1 for u in all_users if u.get("simulated_overdue"))
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Tổng số tài khoản", f"{total_u}")
+    m2.metric("Đang giữ Chuỗi Lửa 🔥", f"{active_streak_count}")
+    m3.metric("Bị Chuyển Xám 💨", f"{dead_streak_count}")
+    m4.metric("Tỷ lệ kỷ luật", f"{(active_streak_count/total_u*100 if total_u>0 else 0):.0f}%")
+
     st.write("---")
-    st.markdown("""<div style="font-size:12px; color:#64748B; background:#F8FAFC; padding:12px; border-radius:10px; border:1px solid #E2E8F0;">
-💡 <b>Dữ liệu được lưu vĩnh viễn:</b> Tiến độ và ngọn lửa được ghi tự động vào cơ sở dữ liệu cho tài khoản của bạn.
-</div>""", unsafe_allow_html=True)
+    st.markdown("#### 👥 Danh Sách Học Viên & Trạng Thái Học Tập")
+    
+    for u in all_users:
+        u_streak = u.get("streak_days") or 0
+        u_tier = u.get("target_tier") or "Chưa chọn"
+        is_dead = u.get("simulated_overdue", 0)
+        
+        status_badge = '<span class="badge" style="background:#FEE2E2; color:#991B1B;">QUÁ HẠN 24H (CHUYỂN XÁM)</span>' if is_dead else (f'<span class="badge" style="background:#FEF3C7; color:#92400E;">🔥 CHUỖI {u_streak} NGÀY</span>' if u_streak > 0 else '<span class="badge badge-locked">CHƯA THẮP LỬA (0 NGÀY)</span>')
+        
+        with st.container(border=True):
+            cu1, cu2, cu3, cu4 = st.columns([2, 1.5, 1.5, 1])
+            with cu1:
+                st.markdown(f"**{u['full_name']}** (`@{u['username']}`)")
+                st.caption(f"ID #{u['id']} • Ngày tạo: {u['created_at']} • Quyền: `{u['role']}`")
+            with cu2:
+                st.markdown(f"**Chuỗi học tập:** {status_badge}", unsafe_allow_html=True)
+            with cu3:
+                st.markdown(f"**Mục tiêu:** `{u_tier}`")
+            with cu4:
+                if u["username"] != "admin":
+                    if st.button("🗑️ Xóa", key=f"del_u_{u['id']}", use_container_width=True, type="secondary"):
+                        ok, msg = delete_user_by_admin(u["id"])
+                        if ok:
+                            st.success(msg)
+                            time.sleep(0.8)
+                            st.rerun()
+                        else:
+                            st.error(msg)
+                else:
+                    st.caption("🔒 *Master Admin*")
+
+    st.write("---")
+    st.markdown("#### 🧹 Dọn Dẹp Dữ Liệu Thử Nghiệm (Cleanup & Reset)")
+    st.caption("Sau khi kiểm thử xong hoặc trước khi bảo vệ trước giảng viên, bạn có thể xóa toàn bộ các tài khoản thử nghiệm để đưa cơ sở dữ liệu về trạng thái sạch sẽ ban đầu:")
+    
+    if st.button("⚠️ XÓA SẠCH TẤT CẢ TÀI KHOẢN THỬ NGHIỆM (CHỈ GIỮ LẠI ADMIN)", type="primary"):
+        ok, msg = reset_all_test_data_by_admin()
+        if ok:
+            st.success(msg)
+            time.sleep(1)
+            st.rerun()
 
 
 # ==============================================================================
 # BƯỚC 1: NẠP TÀI LIỆU, BÓC TÁCH KNOWLEDGE MAP & QUIZ KHẤU TRỪ
 # ==============================================================================
-if st.session_state.step == "1_input":
+elif st.session_state.step == "1_input":
     render_top_banner("📥 Nạp Tài Liệu & Đánh Giá Năng Lực Ban Đầu", f"Xin chào {current_u['full_name']}, hãy thiết lập lộ trình học tập cá nhân hóa của bạn.")
 
     c_left, c_right = st.columns([1.1, 1], gap="large")
@@ -849,7 +912,6 @@ elif st.session_state.step == "4_discipline":
                 st.rerun()
 
     else:
-        # CHẤM CÔNG XÁC THỰC BÌNH THƯỜNG ĐỂ THẮP SÁNG CHUỖI LỬA
         target_next_day = st.session_state.streak_days + 1
         st.markdown(f"""<div style="background:#FFF7ED; border:1px solid #FFEDD5; border-left:5px solid #F97316; border-radius:12px; padding:16px; margin-bottom:20px;">
 <div style="font-weight:700; color:#C2410C; font-size:16px;">🔥 THẮP SÁNG NGỌN LỬA HỌC TẬP HÔM NAY</div>
