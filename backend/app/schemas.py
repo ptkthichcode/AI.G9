@@ -1,5 +1,6 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
+from datetime import datetime
 
 # --- Output 1: Document Parsing & Quiz ---
 class DocumentSection(BaseModel):
@@ -35,3 +36,39 @@ class ScheduleResponse(BaseModel):
     diagnostic_quiz: List[QuizItem]
     feasibility_status: FeasibilityStatus
     daily_schedule: List[DailySchedule]
+
+# MODELS CHO DATABASE (MONGODB)
+class Option(BaseModel):
+    key: str          # Ví dụ: "A", "B", "C", "D"
+    text: str         # Nội dung đáp án
+
+class Question(BaseModel):
+    question_id: str
+    content: str
+    options: List[Option]
+    correct_answer: str
+    user_answer: Optional[str] = None
+    is_correct: Optional[bool] = None
+
+class QuizSessionCreate(BaseModel):
+    user_id: str
+    topic: str
+    total_questions: int = 5
+
+class QuizSessionInDB(BaseModel):
+    user_id: str
+    topic: str
+    questions: List[Question] = []
+    status: str = "in_progress"
+    score: int = 0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+class ChatMessage(BaseModel):
+    sender: str       # "user" hoặc "assistant"
+    message: str
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+class ChatSessionInDB(BaseModel):
+    user_id: str
+    session_id: str
+    messages: List[ChatMessage] = []

@@ -1,16 +1,27 @@
 from fastapi import FastAPI
-# 1. Import router từ thư mục routes
-from backend.app.routes import schedule
+# Import các router từ thư mục routes
+from backend.app.routes import schedule, quiz
+from backend.app.routes import chat
 from backend.app.schemas import (
     DocumentSection, QuizItem, FeasibilityStatus,
     TaskItem, DailySchedule, ScheduleResponse
 )
 
-app = FastAPI(title="Hệ thống Lập lịch Thích ứng - Nhóm 9")
-# 2. ĐĂNG KÝ ROUTER Ở ĐÂY
-app.include_router(schedule.router)
+app = FastAPI(
+    title="Hệ thống Lập lịch Thích ứng - Nhóm 9",
+    description="Backend API hỗ trợ Adaptive Quiz và Lập lịch học tập"
+)
 
-@app.post("/api/v1/generate-schedule", response_model=ScheduleResponse)
+# Đăng ký các Router vào ứng dụng
+app.include_router(schedule.router, tags=["Schedule"])
+app.include_router(quiz.router, prefix="/quiz", tags=["Quiz & Database"])
+app.include_router(chat.router, prefix="/chat", tags=["Chat"])
+
+@app.get("/")
+async def root():
+    return {"message": "API Backend đang hoạt động bình thường"}
+
+@app.post("/api/v1/generate-schedule", response_model=ScheduleResponse, tags=["Schedule"])
 def generate_mock_schedule():
     """
     Endpoint trả về dữ liệu giả lập (Mock Data) theo chuẩn JSON Schema.
