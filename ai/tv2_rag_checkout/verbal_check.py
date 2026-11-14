@@ -10,12 +10,11 @@ from typing import Dict, Optional
 
 from ._llm import ask_json
 from .chunking import normalize, tokenize
-
-PASS_SCORE = 6  # thang 0-10
+from core.constants import PASS_SCORE, VIETNAMESE_CASE_RULE
 
 _SYSTEM = (
     "Bạn là giảng viên kiểm tra xem sinh viên có THỰC SỰ hiểu bài mình nộp hay chỉ sao chép "
-    "từ công cụ AI. Chỉ trả về JSON hợp lệ, không thêm chữ nào khác."
+    f"từ công cụ AI. {VIETNAMESE_CASE_RULE} Chỉ trả về JSON hợp lệ, không thêm chữ nào khác."
 )
 
 

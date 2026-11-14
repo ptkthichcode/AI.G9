@@ -11,9 +11,11 @@ from typing import Dict, List, Optional
 from ._llm import ask_json
 from .chunking import count_words, tokenize
 from .verbal_check import generate_verbal_question, grade_verbal_answer
-
-PASS_SCORE = 6  # thang 0-10; >= 6 là đạt
-_SYSTEM = "Bạn là giảng viên chấm bài nghiêm túc, công bằng. Chỉ trả về JSON hợp lệ."
+from core.constants import PASS_SCORE, VIETNAMESE_CASE_RULE
+_SYSTEM = (
+    "Bạn là giảng viên chấm bài nghiêm túc, công bằng. "
+    f"{VIETNAMESE_CASE_RULE} Chỉ trả về JSON hợp lệ."
+)
 
 
 # ---------------- NHÁNH A ----------------

@@ -4,7 +4,7 @@ from bson import ObjectId
 from typing import Dict
 
 from backend.app.schemas import QuizSessionCreate, QuizSessionInDB, Question
-from backend.app.db.database import sessions_collection
+from backend.app.db.database import get_database
 # Import hàm gọi Mock AI
 from backend.app.services.ai_service import generate_questions_from_ai
 
@@ -18,6 +18,7 @@ async def start_quiz(session_data: QuizSessionCreate):
         total_questions=session_data.total_questions
     )
     parsed_questions = [Question(**q) for q in raw_ai_questions]
+    sessions_collection = get_database().get_collection("quiz_sessions")
 
     # 2. Khởi tạo phiên làm bài kèm danh sách câu hỏi
     new_session = QuizSessionInDB(
@@ -57,6 +58,7 @@ async def submit_quiz(session_id: str, user_answers: Dict[str, str]):
         raise HTTPException(status_code=400, detail="session_id không đúng định dạng ObjectId")
 
     # Tìm phiên làm bài trong MongoDB
+    sessions_collection = get_database().get_collection("quiz_sessions")
     session = await sessions_collection.find_one({"_id": obj_id})
     if not session:
         raise HTTPException(status_code=404, detail="Không tìm thấy phiên làm bài")

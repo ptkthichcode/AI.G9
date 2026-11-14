@@ -1,0 +1,293 @@
+import json
+import logging
+import sys
+import types
+
+import pytest
+
+from ai import llm_client
+
+
+def test_model_defaults():
+    assert llm_client.GEMINI_MODEL == "gemini-3.1-flash-lite"
+    assert llm_client.OPENAI_MODEL == "gpt-4o-mini"
+
+
+def test_status_code_uses_http_status_when_provider_code_is_text():
+    error = RuntimeError("request failed")
+    error.code = "invalid_api_key"
+    error.status_code = 401
+    assert llm_client._status_code(error) == 401
+
+
+def _openai_response(text="ok"):
+    return types.SimpleNamespace(
+        choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=text))]
+    )
+
+
+def test_provider_for_returns_only_configured_module_overrides(monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER_AI1", raising=False)
+    monkeypatch.setenv("LLM_PROVIDER_AI2", " OPENAI ")
+
+    assert llm_client.provider_for("ai1") is None
+    assert llm_client.provider_for("ai2") == "openai"
+    with pytest.raises(ValueError):
+        llm_client.provider_for("other")
+
+
+def test_call_llm_json_preserves_defaults_and_passes_optional_parameters(monkeypatch):
+    calls = []
+
+    def fake_ask_json(prompt, **kwargs):
+        calls.append((prompt, kwargs))
+        return {"ok": True}
+
+    monkeypatch.setattr(llm_client, "ask_json", fake_ask_json)
+    assert json.loads(llm_client.call_llm_json("prompt")) == {"ok": True}
+    assert calls[-1][1] == {"system": None, "provider": None}
+
+    llm_client.call_llm_json("prompt", max_tokens=4000, temperature=0.1)
+    assert calls[-1][1] == {
+        "system": None,
+        "provider": None,
+        "max_tokens": 4000,
+        "temperature": 0.1,
+    }
+
+
+def test_ask_json_logs_only_response_length_on_parse_failures(monkeypatch, caplog):
+    monkeypatch.setattr(llm_client, "ask_llm", lambda *args, **kwargs: "not json")
+    with caplog.at_level(logging.WARNING, logger="llm_client"):
+        assert llm_client.ask_json("prompt") is None
+    assert "độ dài nội dung: 8 ký tự" in caplog.text
+    assert "not json" not in caplog.text
+
+
+def test_provider_errors_do_not_log_error_contents(monkeypatch, caplog):
+    secret = "sensitive-sentinel"
+    monkeypatch.setenv("LLM_AUTO_FALLBACK", "false")
+    monkeypatch.setitem(
+        llm_client._PROVIDERS,
+        "gemini",
+        lambda *args: (_ for _ in ()).throw(RuntimeError(secret)),
+    )
+    with caplog.at_level(logging.WARNING, logger="llm_client"):
+        assert llm_client.ask_llm("prompt", provider="gemini") == ""
+    assert secret not in caplog.text
+
+
+def test_openai_retries_with_completion_token_parameter(monkeypatch):
+    calls = []
+
+    class OpenAI:
+        def __init__(self, **kwargs):
+            self.chat = types.SimpleNamespace(
+                completions=types.SimpleNamespace(create=self.create)
+            )
+
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                raise RuntimeError(
+                    "Unsupported parameter: 'max_tokens' is not supported with this model."
+                )
+            return _openai_response()
+
+    monkeypatch.setitem(sys.modules, "openai", types.SimpleNamespace(OpenAI=OpenAI))
+    monkeypatch.setenv("OPENAI_API_KEY", "configured")
+    monkeypatch.setenv("OPENAI_MODEL", "configured-model-id")
+
+    assert llm_client._call_openai("prompt", None, 0.2, 4000) == "ok"
+    assert calls[0]["model"] == "configured-model-id"
+    assert calls[0]["max_tokens"] == 4000
+    assert "max_tokens" not in calls[1]
+    assert calls[1]["max_completion_tokens"] == 4000
+
+
+def test_openai_retries_without_unsupported_temperature(monkeypatch):
+    calls = []
+
+    class OpenAI:
+        def __init__(self, **kwargs):
+            self.chat = types.SimpleNamespace(
+                completions=types.SimpleNamespace(create=self.create)
+            )
+
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                raise RuntimeError("Unsupported parameter: 'temperature'.")
+            return _openai_response()
+
+    monkeypatch.setitem(sys.modules, "openai", types.SimpleNamespace(OpenAI=OpenAI))
+    monkeypatch.setenv("OPENAI_API_KEY", "configured")
+    monkeypatch.setenv("OPENAI_MODEL", "configured-model-id")
+
+    assert llm_client._call_openai("prompt", None, 0.2, 800) == "ok"
+    assert calls[0]["model"] == "configured-model-id"
+    assert "temperature" in calls[0]
+    assert "temperature" not in calls[1]
+
+
+def test_gemini_retries_without_unsupported_thinking_config(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = types.SimpleNamespace(generate_content=self.generate_content)
+
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                raise RuntimeError("Unsupported parameter: 'thinking_config'.")
+            return types.SimpleNamespace(text="ok")
+
+    genai = types.SimpleNamespace(Client=FakeClient)
+    fake_types = types.SimpleNamespace(
+        ThinkingConfig=lambda **kwargs: kwargs,
+        GenerateContentConfig=lambda **kwargs: kwargs,
+    )
+    genai.types = fake_types
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+    assert llm_client._call_gemini("prompt", None, 0.2, 4000) == "ok"
+    assert calls[0]["model"] == "gemini-2.5-flash"
+    assert "thinking_config" in calls[0]["config"]
+    assert "thinking_config" not in calls[1]["config"]
+
+
+def test_gemini_retries_with_a_larger_output_limit_when_empty(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = types.SimpleNamespace(generate_content=self.generate_content)
+
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            text = "" if len(calls) == 1 else "ok"
+            return types.SimpleNamespace(text=text, candidates=[])
+
+    genai = types.SimpleNamespace(Client=FakeClient)
+    fake_types = types.SimpleNamespace(
+        ThinkingConfig=lambda **kwargs: kwargs,
+        GenerateContentConfig=lambda **kwargs: kwargs,
+    )
+    genai.types = fake_types
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("GEMINI_MODEL", "configured-model-id")
+
+    assert llm_client._call_gemini("prompt", None, 0.2, 4000) == "ok"
+    assert calls[0]["model"] == "configured-model-id"
+    assert calls[0]["config"]["max_output_tokens"] == 4000
+    assert calls[1]["config"]["max_output_tokens"] == 8000
+
+
+def test_gemini_non_25_model_omits_thinking_config(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = types.SimpleNamespace(generate_content=self.generate_content)
+
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            return types.SimpleNamespace(text="ok", candidates=[])
+
+    genai = types.SimpleNamespace(Client=FakeClient)
+    fake_types = types.SimpleNamespace(
+        ThinkingConfig=lambda **kwargs: kwargs,
+        GenerateContentConfig=lambda **kwargs: kwargs,
+    )
+    genai.types = fake_types
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+
+    assert llm_client._call_gemini("prompt", None, 0.2, 4000) == "ok"
+    assert calls[0]["model"] == "gemini-3.1-flash-lite"
+    assert "thinking_config" not in calls[0]["config"]
+
+
+def test_gemini_retries_invalid_argument_with_minimal_config(monkeypatch, caplog):
+    calls = []
+    secret = "key-secret-sentinel"
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = types.SimpleNamespace(generate_content=self.generate_content)
+
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                raise RuntimeError(f"400 INVALID_ARGUMENT {secret}")
+            return types.SimpleNamespace(text="ok", candidates=[])
+
+    genai = types.SimpleNamespace(Client=FakeClient)
+    fake_types = types.SimpleNamespace(
+        ThinkingConfig=lambda **kwargs: kwargs,
+        GenerateContentConfig=lambda **kwargs: kwargs,
+    )
+    genai.types = fake_types
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+
+    with caplog.at_level(logging.INFO, logger="llm_client"):
+        assert llm_client._call_gemini("prompt", "system", 0.2, 4000) == "ok"
+    assert set(calls[1]["config"]) == {"system_instruction", "max_output_tokens"}
+    assert "temperature" in caplog.text
+    assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("module_name", "call", "expected"),
+    [
+        (
+            "ai.tv1_parsing_quiz.knowledge_map",
+            lambda module: module.generate_knowledge_map("text", 1),
+            {"document_title": "test", "sections": []},
+        ),
+        (
+            "ai.tv1_parsing_quiz.quiz_generator",
+            lambda module: module.generate_diagnostic_quiz("text", {"sections": []}),
+            {"quiz": []},
+        ),
+        (
+            "ai.tv1_parsing_quiz.draft_scanner",
+            lambda module: module.scan_draft_progress("assignment", "draft"),
+            {"draft_analysis": []},
+        ),
+    ],
+)
+def test_tv1_json_calls_request_4000_tokens(monkeypatch, module_name, call, expected):
+    module = __import__(module_name, fromlist=[""])
+    captured = {}
+
+    def fake_call_llm_json(**kwargs):
+        captured.update(kwargs)
+        return json.dumps(expected)
+
+    monkeypatch.setattr(module, "call_llm_json", fake_call_llm_json)
+    assert call(module) == expected
+    assert captured["max_tokens"] == 4000

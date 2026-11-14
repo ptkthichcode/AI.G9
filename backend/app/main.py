@@ -1,7 +1,6 @@
 from fastapi import FastAPI
 # Import các router từ thư mục routes
-from backend.app.routes import schedule, quiz
-from backend.app.routes import chat
+from backend.app.routes import assistant, chat, checkout, parse, plan, quiz, review, schedule
 from backend.app.schemas import (
     DocumentSection, QuizItem, FeasibilityStatus,
     TaskItem, DailySchedule, ScheduleResponse
@@ -14,6 +13,11 @@ app = FastAPI(
 
 # Đăng ký các Router vào ứng dụng
 app.include_router(schedule.router, tags=["Schedule"])
+app.include_router(parse.router)
+app.include_router(assistant.router)
+app.include_router(plan.router)
+app.include_router(checkout.router)
+app.include_router(review.router)
 app.include_router(quiz.router, prefix="/quiz", tags=["Quiz & Database"])
 app.include_router(chat.router, prefix="/chat", tags=["Chat"])
 

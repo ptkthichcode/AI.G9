@@ -27,10 +27,20 @@ log = logging.getLogger("llm_client")
 
 MAX_RETRIES = 2
 RETRY_DELAY = 1.0
+GEMINI_MODEL = "gemini-3.1-flash-lite"
+OPENAI_MODEL = "gpt-4o-mini"
 
 
 def _provider() -> str:
     return os.getenv("LLM_PROVIDER", "gemini").strip().lower()
+
+
+def provider_for(module: str) -> Optional[str]:
+    """Return a module-specific provider override, if configured."""
+    if module not in {"ai1", "ai2"}:
+        raise ValueError("module phải là 'ai1' hoặc 'ai2'.")
+    value = os.getenv(f"LLM_PROVIDER_{module.upper()}", "").strip().lower()
+    return value or None
 
 
 def _fallback_enabled() -> bool:
@@ -68,6 +78,55 @@ def _is_retryable(error: Exception) -> bool:
     }
 
 
+def _status_code(error: Exception) -> Optional[int]:
+    for attribute in ("status_code", "code"):
+        status = getattr(error, attribute, None)
+        if status is None:
+            continue
+        try:
+            return int(status)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _is_gemini_invalid_argument(error: Exception) -> bool:
+    if _status_code(error) == 400:
+        return True
+    message = str(error).upper()
+    return "400" in message and "INVALID_ARGUMENT" in message
+
+
+def _unsupported_parameter(error: Exception) -> Optional[str]:
+    """Extract a rejected API parameter without relying on model identifiers."""
+    param = getattr(error, "param", None)
+    if isinstance(param, str):
+        return param.lower()
+    message = str(error).lower()
+    match = re.search(
+        r"(?:unexpected keyword argument|unknown field)\s*['\"`]([a-z_]+)",
+        message,
+    )
+    if match:
+        return match.group(1)
+    match = re.search(r"(?:parameter|param)\s*:?\s*['\"`]([a-z_]+)", message)
+    if match:
+        return match.group(1)
+    match = re.search(
+        r"(?:unsupported|not supported|does not support)\s+(?:parameter\s*:?\s*)?['\"`]?([a-z_]+)",
+        message,
+    )
+    return match.group(1) if match else None
+
+
+def _gemini_response_truncated(response: Any) -> bool:
+    candidates = getattr(response, "candidates", None) or []
+    return any(
+        "MAX_TOKENS" in str(getattr(candidate, "finish_reason", "")).upper()
+        for candidate in candidates
+    )
+
+
 # ---------------------------------------------------------------- providers
 def _call_gemini(prompt: str, system: Optional[str], temperature: float, max_tokens: int) -> str:
     from google import genai
@@ -78,32 +137,67 @@ def _call_gemini(prompt: str, system: Optional[str], temperature: float, max_tok
         raise RuntimeError("GEMINI_API_KEY chưa được cấu hình.")
 
     client = genai.Client(api_key=api_key)
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "").strip() or GEMINI_MODEL
 
     kwargs = {
         "system_instruction": system,
         "temperature": temperature,
         "max_output_tokens": max_tokens,
     }
-    if model.startswith("gemini-2.5"):
-        kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-    config = types.GenerateContentConfig(**kwargs)
-
+    thinking_config = getattr(types, "ThinkingConfig", None)
+    if model.startswith("gemini-2.5") and thinking_config is not None:
+        kwargs["thinking_config"] = thinking_config(thinking_budget=0)
     try:
+        config = types.GenerateContentConfig(**kwargs)
         resp = client.models.generate_content(model=model, contents=prompt, config=config)
     except Exception as error:
-        status = getattr(error, "code", getattr(error, "status_code", None))
-        if status != 400 or "thinking" not in str(error).lower():
-            raise
-        log.info("Model %s không hỗ trợ cấu hình thinking; gọi lại không có cấu hình này.", model)
-        kwargs.pop("thinking_config", None)
+        if _is_gemini_invalid_argument(error):
+            removed = [
+                name for name in kwargs
+                if name not in {"system_instruction", "max_output_tokens"}
+            ]
+            minimal_kwargs = {
+                name: kwargs[name]
+                for name in ("system_instruction", "max_output_tokens")
+            }
+            log.info(
+                "Gemini trả INVALID_ARGUMENT; thử cấu hình tối giản, bỏ tham số: %s.",
+                ", ".join(removed) or "không có",
+            )
+            kwargs = minimal_kwargs
+            resp = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(**kwargs),
+            )
+        else:
+            rejected = _unsupported_parameter(error)
+            if rejected in {"thinking_config", "thinking_budget", "temperature"}:
+                kwargs.pop("thinking_config", None)
+                kwargs.pop(rejected, None)
+            else:
+                raise
+            log.info(
+                "Gemini không hỗ trợ tham số %s; thử lại không có tham số đó.",
+                rejected,
+            )
+            resp = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(**kwargs),
+            )
+
+    result = (getattr(resp, "text", None) or "").strip()
+    if not result or _gemini_response_truncated(resp):
+        retry_kwargs = dict(kwargs)
+        retry_kwargs["max_output_tokens"] = max(max_tokens + 1024, max_tokens * 2)
+        log.info("Gemini chạm giới hạn đầu ra; thử lại với giới hạn token lớn hơn.")
         resp = client.models.generate_content(
             model=model,
             contents=prompt,
-            config=types.GenerateContentConfig(**kwargs),
+            config=types.GenerateContentConfig(**retry_kwargs),
         )
-
-    result = (resp.text or "").strip()
+        result = (getattr(resp, "text", None) or "").strip()
     if not result:
         raise RuntimeError("Gemini trả về nội dung rỗng.")
     return result
@@ -118,10 +212,27 @@ def _call_openai(prompt: str, system: Optional[str], temperature: float, max_tok
 
     client = OpenAI(api_key=api_key, timeout=30.0)
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
-    resp = client.chat.completions.create(
-        model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-        messages=messages, temperature=temperature, max_tokens=max_tokens,
-    )
+    model = os.getenv("OPENAI_MODEL", "").strip() or OPENAI_MODEL
+    kwargs = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    try:
+        resp = client.chat.completions.create(**kwargs)
+    except Exception as error:
+        rejected = _unsupported_parameter(error)
+        if rejected == "max_tokens":
+            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
+        elif rejected == "max_completion_tokens":
+            kwargs["max_tokens"] = kwargs.pop("max_completion_tokens")
+        elif rejected == "temperature":
+            kwargs.pop("temperature", None)
+        else:
+            raise
+        log.info("OpenAI không hỗ trợ một tham số cấu hình; thử lại với tham số thay thế.")
+        resp = client.chat.completions.create(**kwargs)
     result = (resp.choices[0].message.content or "").strip()
     if not result:
         raise RuntimeError("OpenAI trả về nội dung rỗng.")
@@ -158,10 +269,11 @@ def ask_llm(
             except Exception as error:
                 retry = _is_retryable(error) and attempt < MAX_RETRIES
                 log.warning(
-                    "Provider %s thất bại%s: %s",
+                    "Provider %s thất bại%s: %s%s",
                     provider,
                     f" (lần {attempt + 1}/{MAX_RETRIES + 1})" if retry else "",
-                    error,
+                    type(error).__name__,
+                    f" [HTTP {status}]" if (status := _status_code(error)) is not None else "",
                 )
                 if not retry:
                     break
@@ -203,15 +315,17 @@ def ask_json(
     """Gọi LLM và parse JSON. Parse lỗi sẽ thử lại 1 lần với nhắc nhở; vẫn lỗi -> None."""
     sys_json = (system or "") + "\nChỉ trả về JSON hợp lệ, không giải thích, không markdown."
     for _ in range(2):
-        data = extract_json(ask_llm(
+        response = ask_llm(
             prompt,
             system=sys_json.strip(),
             temperature=temperature,
             max_tokens=max_tokens,
             provider=provider,
-        ))
+        )
+        data = extract_json(response)
         if data is not None:
             return data
+        log.warning("Không parse được JSON từ LLM (độ dài nội dung: %d ký tự).", len(response))
         prompt += "\n\n(Lưu ý: lần trước kết quả không phải JSON hợp lệ. Chỉ trả JSON.)"
     return None
 
@@ -220,9 +334,16 @@ def call_llm_json(
     prompt: str,
     system_prompt: Optional[str] = None,
     provider: Optional[str] = None,
+    max_tokens: Optional[int] = None,
+    temperature: Optional[float] = None,
 ) -> str:
     """Compatibility wrapper for callers expecting a JSON string."""
-    result = ask_json(prompt, system=system_prompt, provider=provider)
+    options = {}
+    if max_tokens is not None:
+        options["max_tokens"] = max_tokens
+    if temperature is not None:
+        options["temperature"] = temperature
+    result = ask_json(prompt, system=system_prompt, provider=provider, **options)
     if result is None:
         raise RuntimeError("LLM không trả về JSON hợp lệ.")
     return json.dumps(result, ensure_ascii=False)

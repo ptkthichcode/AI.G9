@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-g9.local/schemas/adaptive-study-state.json",
+  "title": "Adaptive Study Flow state",
+  "type": "object",
+  "required": [
+    "document_title",
+    "branch",
+    "input_state",
+    "sections",
+    "feasibility_gate",
+    "daily_schedule_and_checkout"
+  ],
+  "properties": {
+    "document_title": {"type": "string"},
+    "branch": {
+      "type": "string",
+      "enum": ["BRANCH_A_THEORY", "BRANCH_B_DEADLINE"]
+    },
+    "input_state": {
+      "type": "string",
+      "enum": ["STATE_1_NEW", "STATE_2_CONTINUE", "STATE_3_REVIEW"]
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "pages", "difficulty", "minutes", "passed"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "pages": {"type": "string"},
+          "difficulty": {"type": "string", "enum": ["EASY", "MEDIUM", "HARD"]},
+          "minutes": {"type": "integer", "minimum": 0},
+          "passed": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "feasibility_gate": {
+      "type": "object",
+      "required": [
+        "remaining_required_minutes",
+        "user_available_minutes",
+        "matrix_category",
+        "is_tier_1_locked",
+        "selected_tier"
+      ],
+      "properties": {
+        "remaining_required_minutes": {"type": "integer", "minimum": 0},
+        "user_available_minutes": {"type": "integer", "minimum": 0},
+        "matrix_category": {
+          "type": "string",
+          "enum": ["HARD_SHORT_TIME", "HARD_LONG_TIME", "EASY_SHORT_TIME", "EASY_LONG_TIME"]
+        },
+        "is_tier_1_locked": {"type": "boolean"},
+        "selected_tier": {
+          "type": "string",
+          "pattern": "^TIER_[123]_(FULL|PARETO|MVP)_[0-9]+_MIN$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "daily_schedule_and_checkout": {
+      "type": "object",
+      "required": ["verification_question"],
+      "properties": {
+        "verification_question": {"type": "string"}
+      },
+      "patternProperties": {
+        "^day_[0-9]+_status$": {
+          "type": "string",
+          "enum": ["ACTIVE", "COMPLETED", "DEAD"]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

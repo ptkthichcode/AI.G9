@@ -1,7 +1,13 @@
 import json
-from ai.llm_client import call_llm_json
+from typing import Optional
+from ai.llm_client import call_llm_json, provider_for
+from core.constants import VIETNAMESE_CASE_RULE
 
-def scan_draft_progress(assignment_text: str, draft_text: str, provider: str = "gemini") -> dict:
+def scan_draft_progress(
+    assignment_text: str,
+    draft_text: str,
+    provider: Optional[str] = None,
+) -> dict:
     """
     Đối chiếu đề bài và bản nháp để xác định tiến độ hoàn thành,
     phục vụ việc khấu trừ thời gian lập lịch ở Nhánh B.
@@ -10,6 +16,7 @@ def scan_draft_progress(assignment_text: str, draft_text: str, provider: str = "
     system_prompt = """
     Bạn là một trợ lý AI phân tích và đánh giá tiến độ bài tập.
     Nhiệm vụ của bạn là đọc Đề bài (Assignment) và Bản nháp bài làm (Draft), sau đó:
+    {VIETNAMESE_CASE_RULE}
     1. Bóc tách Đề bài thành các yêu cầu nhỏ (requirements).
     2. Gán ID tuần tự cho mỗi yêu cầu (VD: REQ_01, REQ_02).
     3. Đánh giá độ khó (difficulty: EASY, MEDIUM, HARD) và ước lượng thời gian cần thiết (minutes) để làm yêu cầu đó (EASY: 30p, MEDIUM: 60p, HARD: 120p).
@@ -36,7 +43,7 @@ def scan_draft_progress(assignment_text: str, draft_text: str, provider: str = "
         }
       ]
     }
-    """
+    """.replace("{VIETNAMESE_CASE_RULE}", VIETNAMESE_CASE_RULE)
 
     prompt = f"""
     --- ĐỀ BÀI (ASSIGNMENT) ---
@@ -50,17 +57,18 @@ def scan_draft_progress(assignment_text: str, draft_text: str, provider: str = "
         raw_json = call_llm_json(
             prompt=prompt,
             system_prompt=system_prompt,
-            provider=provider
+            provider=provider if provider is not None else provider_for("ai1"),
+            max_tokens=4000,
         )
 
         analysis_data = json.loads(raw_json)
         return analysis_data
 
     except json.JSONDecodeError as e:
-        print(f"Lỗi khi ép kiểu JSON Draft Scanner: {e}")
+        print(f"Lỗi khi ép kiểu JSON Draft Scanner (độ dài nội dung: {len(raw_json) if 'raw_json' in locals() else 0} ký tự).")
         return {"draft_analysis": []}
     except Exception as e:
-        print(f"Lỗi gọi LLM API: {e}")
+        print(f"Lỗi gọi LLM API ({type(e).__name__}).")
         return {"draft_analysis": []}
 
 # --- Block code test nhanh độc lập ---

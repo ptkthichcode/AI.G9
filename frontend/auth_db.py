@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import datetime
+from core.schedule_logic import current_study_date
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "app_data.db")
 
@@ -44,16 +45,78 @@ def init_db():
         streak_days INTEGER DEFAULT 0,
         streak_lit INTEGER DEFAULT 0,
         target_tier TEXT DEFAULT 'tier_2',
+        start_date TEXT,
         deadline_date TEXT,
+        deadline_time TEXT DEFAULT '23:59',
         daily_time_budget REAL DEFAULT 2.0,
         sections_json TEXT,
         schedule_json TEXT,
         simulated_overdue INTEGER DEFAULT 0,
         step TEXT DEFAULT '1_input',
+        study_branch TEXT DEFAULT 'theory',
+        study_status TEXT DEFAULT 'new',
+        document_text TEXT DEFAULT '',
+        timer_state_json TEXT DEFAULT '{}',
+        streak_last_credited_day TEXT,
+        document_title TEXT DEFAULT '',
+        assignment_text TEXT DEFAULT '',
+        plan_confirmed INTEGER DEFAULT 0,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
     """)
+
+    cursor.execute("PRAGMA table_info(user_learning_data)")
+    learning_columns = [col["name"] for col in cursor.fetchall()]
+    for column, definition in (
+        ("deadline_time", "TEXT DEFAULT '23:59'"),
+        ("study_branch", "TEXT DEFAULT 'theory'"),
+        ("study_status", "TEXT DEFAULT 'new'"),
+        ("document_text", "TEXT DEFAULT ''"),
+        ("timer_state_json", "TEXT DEFAULT '{}'"),
+        ("streak_last_credited_day", "TEXT"),
+        ("document_title", "TEXT DEFAULT ''"),
+        ("assignment_text", "TEXT DEFAULT ''"),
+        ("plan_confirmed", "INTEGER DEFAULT 0"),
+        ("start_date", "TEXT"),
+    ):
+        if column not in learning_columns:
+            cursor.execute(
+                f"ALTER TABLE user_learning_data ADD COLUMN {column} {definition}"
+            )
+
+    cursor.execute(
+        """SELECT learning.user_id, learning.schedule_json, users.created_at,
+                  learning.start_date
+           FROM user_learning_data AS learning
+           LEFT JOIN users ON users.id = learning.user_id"""
+    )
+    for row in cursor.fetchall():
+        if row["start_date"]:
+            continue
+        scheduled_start = None
+        try:
+            tasks = json.loads(row["schedule_json"] or "[]")
+            dates = [
+                datetime.date.fromisoformat(str(task["scheduled_date"]))
+                for task in tasks
+                if isinstance(task, dict) and task.get("scheduled_date")
+            ]
+            if dates:
+                scheduled_start = min(dates)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            scheduled_start = None
+        if scheduled_start is None:
+            try:
+                scheduled_start = datetime.datetime.fromisoformat(
+                    str(row["created_at"])
+                ).date()
+            except (TypeError, ValueError):
+                scheduled_start = current_study_date()
+        cursor.execute(
+            "UPDATE user_learning_data SET start_date = ? WHERE user_id = ? AND start_date IS NULL",
+            (scheduled_start.isoformat(), row["user_id"]),
+        )
     
     # Tạo sẵn tài khoản ADMIN mặc định nếu chưa tồn tại
     cursor.execute("SELECT id FROM users WHERE username = 'admin'")
@@ -66,63 +129,15 @@ def init_db():
         """, (admin_hash,))
         admin_id = cursor.lastrowid
         
-        default_sections = json.dumps(get_default_sections(), ensure_ascii=False)
-        default_schedule = json.dumps(get_default_schedule(), ensure_ascii=False)
-        deadline_str = (datetime.date.today() + datetime.timedelta(days=3)).strftime("%Y-%m-%d")
+        deadline_str = (current_study_date() + datetime.timedelta(days=3)).strftime("%Y-%m-%d")
         
         cursor.execute("""
-        INSERT INTO user_learning_data (user_id, streak_days, streak_lit, target_tier, deadline_date, daily_time_budget, sections_json, schedule_json, simulated_overdue, step)
-        VALUES (?, 5, 1, 'tier_1', ?, 2.5, ?, ?, 0, '3_workspace')
-        """, (admin_id, deadline_str, default_sections, default_schedule))
+        INSERT INTO user_learning_data (user_id, streak_days, streak_lit, target_tier, start_date, deadline_date, daily_time_budget, sections_json, schedule_json, simulated_overdue, step)
+        VALUES (?, 0, 0, 'tier_1', ?, ?, 2.0, '[]', '[]', 0, '1_input')
+        """, (admin_id, current_study_date().isoformat(), deadline_str))
     
     conn.commit()
     conn.close()
-
-def get_default_sections():
-    return [
-        {"id": 1, "title": "Khái niệm Mạng Nơ-ron & Perceptron", "pages": "Trang 1-20", "difficulty": "Dễ", "duration": 30, "deducted": False},
-        {"id": 2, "title": "Mạng nhiều tầng MLP & Forward Propagation", "pages": "Trang 21-45", "difficulty": "Trung bình", "duration": 60, "deducted": False},
-        {"id": 3, "title": "Thuật toán Lan truyền ngược Backpropagation", "pages": "Trang 46-75", "difficulty": "Khó", "duration": 90, "deducted": False},
-        {"id": 4, "title": "Kỹ thuật Regularization & Dropout chống Overfitting", "pages": "Trang 76-95", "difficulty": "Trung bình", "duration": 45, "deducted": False},
-        {"id": 5, "title": "Kiến trúc Mạng Tích chập CNN cho Thị giác máy", "pages": "Trang 96-130", "difficulty": "Khó", "duration": 105, "deducted": False}
-    ]
-
-def get_default_schedule():
-    return [
-        {
-            "id": "task_1",
-            "day": 1,
-            "date": "Hôm nay",
-            "title": "Chương 2: Mạng Nơ-ron Nhiều Tầng MLP & Forward Propagation",
-            "pages": "Trang 21 - 45 (Slide 15-30)",
-            "duration": 60,
-            "focus": "Hiểu cấu trúc tầng ẩn (hidden layer), phép nhân ma trận trọng số W và vector bias b.",
-            "status": "pending",
-            "checkout_verified": False
-        },
-        {
-            "id": "task_2",
-            "day": 2,
-            "date": "Ngày mai",
-            "title": "Chương 3: Thuật toán Lan truyền ngược Backpropagation",
-            "pages": "Trang 46 - 75 (Slide 31-50)",
-            "duration": 75,
-            "focus": "Nắm vững cách tính sai số delta tầng ra và lan truyền ngược gradient về từng tầng ẩn.",
-            "status": "pending",
-            "checkout_verified": False
-        },
-        {
-            "id": "task_3",
-            "day": 3,
-            "date": "Ngày 3",
-            "title": "Chương 4: Regularization & Tối ưu hóa SGD/Adam",
-            "pages": "Trang 76 - 95",
-            "duration": 45,
-            "focus": "Hiểu kỹ thuật L2 Regularization, cơ chế Dropout và phương pháp giảm thiểu Overfitting.",
-            "status": "pending",
-            "checkout_verified": False
-        }
-    ]
 
 def register_user(username: str, password: str, full_name: str, role: str = "student"):
     username = username.strip().lower()
@@ -141,14 +156,12 @@ def register_user(username: str, password: str, full_name: str, role: str = "stu
                        (username, pwd_hash, full_name, role))
         user_id = cursor.lastrowid
         
-        default_sections = json.dumps(get_default_sections(), ensure_ascii=False)
-        default_schedule = json.dumps(get_default_schedule(), ensure_ascii=False)
-        deadline_str = (datetime.date.today() + datetime.timedelta(days=3)).strftime("%Y-%m-%d")
+        deadline_str = (current_study_date() + datetime.timedelta(days=3)).strftime("%Y-%m-%d")
         
         cursor.execute("""
-        INSERT INTO user_learning_data (user_id, streak_days, streak_lit, target_tier, deadline_date, daily_time_budget, sections_json, schedule_json, simulated_overdue, step)
-        VALUES (?, 0, 0, 'tier_2', ?, 2.0, ?, ?, 0, '1_input')
-        """, (user_id, deadline_str, default_sections, default_schedule))
+        INSERT INTO user_learning_data (user_id, streak_days, streak_lit, target_tier, start_date, deadline_date, daily_time_budget, sections_json, schedule_json, simulated_overdue, step)
+        VALUES (?, 0, 0, 'tier_1', ?, ?, 2.0, '[]', '[]', 0, '1_input')
+        """, (user_id, current_study_date().isoformat(), deadline_str))
         
         conn.commit()
         return True, "Đăng ký tài khoản thành công! Bạn có thể đăng nhập ngay bây giờ."
@@ -187,40 +200,86 @@ def load_user_data(user_id: int):
     data["schedule"] = json.loads(data["schedule_json"])
     data["streak_lit"] = bool(data["streak_lit"])
     data["simulated_overdue"] = bool(data["simulated_overdue"])
+    data["plan_confirmed"] = bool(data.get("plan_confirmed", False))
+    data.setdefault("deadline_time", "23:59")
+    data.setdefault("study_branch", "theory")
+    data.setdefault("study_status", "new")
+    data.setdefault("document_text", "")
+    data.setdefault("document_title", "")
+    data.setdefault("assignment_text", "")
+    data.setdefault("streak_last_credited_day", None)
+    try:
+        data["timer_state"] = json.loads(data.get("timer_state_json") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        data["timer_state"] = {}
     
     try:
         data["deadline_date"] = datetime.datetime.strptime(data["deadline_date"], "%Y-%m-%d").date()
     except Exception:
-        data["deadline_date"] = datetime.date.today() + datetime.timedelta(days=3)
+        data["deadline_date"] = current_study_date() + datetime.timedelta(days=3)
+    try:
+        data["start_date"] = datetime.date.fromisoformat(data.get("start_date") or "")
+    except (TypeError, ValueError):
+        data["start_date"] = next(
+            (
+                datetime.date.fromisoformat(str(task["scheduled_date"]))
+                for task in data["schedule"]
+                if isinstance(task, dict) and task.get("scheduled_date")
+            ),
+            current_study_date(),
+        )
         
     return data
 
 def save_user_data(user_id: int, streak_days: int, streak_lit: bool, target_tier: str, 
                    deadline_date: datetime.date, daily_time_budget: float, 
-                   sections: list, schedule: list, simulated_overdue: bool, step: str):
+                   sections: list, schedule: list, simulated_overdue: bool, step: str,
+                   deadline_time: datetime.time = datetime.time(23, 59),
+                   study_branch: str = "theory", study_status: str = "new",
+                   document_text: str = "", timer_state: dict = None,
+                   streak_last_credited_day: str = None, document_title: str = "",
+                   assignment_text: str = "", plan_confirmed: bool = False,
+                   start_date: datetime.date = None):
     conn = get_connection()
     cursor = conn.cursor()
     
     sections_json = json.dumps(sections, ensure_ascii=False)
     schedule_json = json.dumps(schedule, ensure_ascii=False)
     deadline_str = deadline_date.strftime("%Y-%m-%d")
+    start_date_str = (
+        start_date.strftime("%Y-%m-%d") if start_date is not None else None
+    )
+    deadline_time_str = deadline_time.strftime("%H:%M")
+    timer_state_json = json.dumps(timer_state or {}, ensure_ascii=False)
     
     cursor.execute("""
     UPDATE user_learning_data
     SET streak_days = ?,
         streak_lit = ?,
         target_tier = ?,
+        start_date = COALESCE(?, start_date),
         deadline_date = ?,
+        deadline_time = ?,
         daily_time_budget = ?,
         sections_json = ?,
         schedule_json = ?,
         simulated_overdue = ?,
         step = ?,
+        study_branch = ?,
+        study_status = ?,
+        document_text = ?,
+        timer_state_json = ?,
+        streak_last_credited_day = ?,
+        document_title = ?,
+        assignment_text = ?,
+        plan_confirmed = ?,
         updated_at = CURRENT_TIMESTAMP
     WHERE user_id = ?
-    """, (streak_days, 1 if streak_lit else 0, target_tier, deadline_str, 
-          daily_time_budget, sections_json, schedule_json, 
-          1 if simulated_overdue else 0, step, user_id))
+    """, (streak_days, 1 if streak_lit else 0, target_tier, start_date_str, deadline_str,
+          deadline_time_str, daily_time_budget, sections_json, schedule_json,
+          1 if simulated_overdue else 0, step, study_branch, study_status,
+          document_text, timer_state_json, streak_last_credited_day, document_title,
+          assignment_text, 1 if plan_confirmed else 0, user_id))
     
     conn.commit()
     conn.close()

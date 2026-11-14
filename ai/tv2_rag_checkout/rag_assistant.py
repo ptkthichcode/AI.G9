@@ -2,7 +2,7 @@
 rag_assistant.py - Trợ lý Tra cứu & Hướng dẫn tại chỗ (Màn hình 3).
 
 Luồng: guardrail đầu vào (chặn giải hộ) -> chunking -> truy hồi top-k (TF-IDF) -> mở rộng ngữ cảnh
-       -> LLM (prompt lookup HOẶC guide) -> guardrail đầu ra (code/đáp án/quá nhiều bước, <= 80 từ) -> JSON.
+       -> LLM (prompt lookup HOẶC guide) -> guardrail đầu ra (code/đáp án/quá nhiều bước, <= MAX_WORDS) -> JSON.
 """
 import math
 from collections import Counter
@@ -152,7 +152,7 @@ def answer_lookup(
     else:
         query, min_cov = question, MIN_COVERAGE
 
-    chunks = (chunk_sections(sections, strategy=strategy) if sections
+    chunks = (chunk_sections(sections, strategy=strategy, clean=False) if sections
               else chunk_text(doc_text or "", strategy=strategy))
     top = rank_chunks(query, chunks, top_k)
     if not top:

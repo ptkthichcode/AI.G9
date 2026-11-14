@@ -4,11 +4,8 @@ from typing import Optional
 from bson import ObjectId
 from datetime import datetime
 
-from backend.app.db.database import db
+from backend.app.db.database import get_database
 from backend.app.services.ai_service import get_chat_response_from_ai
-
-# Tạo một Collection mới riêng cho Chat
-chat_collection = db["chat_sessions"]
 
 router = APIRouter()
 
@@ -22,6 +19,7 @@ class ChatMessageRequest(BaseModel):
 async def send_chat_message(req: ChatMessageRequest):
     # 1. Gọi AI để lấy câu trả lời
     ai_reply = await get_chat_response_from_ai(req.message)
+    chat_collection = get_database().get_collection("chat_sessions")
 
     # 2. Tạo cấu trúc tin nhắn (Lưu cả người gửi và AI)
     timestamp = datetime.utcnow().isoformat()
@@ -69,6 +67,7 @@ async def get_chat_history(session_id: str):
     except Exception:
         raise HTTPException(status_code=400, detail="session_id không hợp lệ")
 
+    chat_collection = get_database().get_collection("chat_sessions")
     session = await chat_collection.find_one({"_id": obj_id})
     if not session:
         raise HTTPException(status_code=404, detail="Không tìm thấy lịch sử chat")

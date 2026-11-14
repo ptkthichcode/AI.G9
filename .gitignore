@@ -219,7 +219,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-printf '\n.venv/\n__pycache__/\n.env\nnode_modules/\n*.pyc\n.DS_Store\n' >> .gitignore
+.DS_Store
 *.db
 *.db-journal
 app_data.db

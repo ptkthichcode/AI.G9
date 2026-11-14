@@ -285,22 +285,27 @@ def chunk_text(
     min_words: int = 8,
     drop_low_value: bool = True,
     return_report: bool = False,
+    strategy: str = "sentence",
 ):
     """
     Làm sạch rồi cắt 1 văn bản thành các chunk.
     Mỗi chunk: id, section_id, title, text, word_count, has_formula, has_definition, importance.
     return_report=True -> trả (chunks, report) để đưa số liệu "đã loại bao nhiêu nhiễu" vào báo cáo.
     """
+    if strategy != "sentence":
+        raise ValueError("strategy hiện chỉ hỗ trợ 'sentence'.")
     chunks, report = _chunk_core(text, size, overlap, section_id, title, clean, min_words, drop_low_value)
     return (chunks, report) if return_report else chunks
 
 
 def chunk_sections(sections: List[Dict], size: int = 300, overlap: int = 50,
                    clean: bool = True, min_words: int = 8, drop_low_value: bool = True,
-                   return_report: bool = False):
+                   return_report: bool = False, strategy: str = "sentence"):
     """
     Cắt danh sách mục từ TV1. Mỗi mục: {"id","title","content"} (chấp nhận "text"/"body" thay "content").
     """
+    if strategy != "sentence":
+        raise ValueError("strategy hiện chỉ hỗ trợ 'sentence'.")
     all_chunks: List[Dict] = []
     total = Counter()
     for idx, sec in enumerate(sections or [], start=1):

@@ -1,8 +1,10 @@
 # File: ai/tv1_parsing_quiz/knowledge_map.py
 import json
-from ai.llm_client import call_llm_json
+from typing import Optional
+from ai.llm_client import call_llm_json, provider_for
+from core.constants import VIETNAMESE_CASE_RULE
 
-def generate_knowledge_map(cleaned_text: str, total_pages: int, provider: str = "gemini") -> dict:
+def generate_knowledge_map(cleaned_text: str, total_pages: int, provider: Optional[str] = None) -> dict:
     """
     Trích xuất Knowledge Map từ văn bản đã làm sạch, trả về cấu trúc JSON chuẩn.
     """
@@ -15,6 +17,7 @@ def generate_knowledge_map(cleaned_text: str, total_pages: int, provider: str = 
     - MEDIUM (Định nghĩa chuyên sâu, sơ đồ khối): 3 phút/trang.
     - HARD (Công thức cốt lõi, truy vấn SQL, chuẩn hóa CSDL): 5 phút/trang.
     Làm tròn phút lên số nguyên gần nhất.
+    {VIETNAMESE_CASE_RULE}
     
     BẠN PHẢI TRẢ VỀ ĐỊNH DẠNG JSON CHÍNH XÁC NHƯ SAU:
     {{
@@ -26,7 +29,8 @@ def generate_knowledge_map(cleaned_text: str, total_pages: int, provider: str = 
           "pages": "1-15",
           "difficulty": "EASY",
           "minutes": 23,
-          "passed": false
+          "passed": false,
+          "key_points": ["Ý chính 1", "Ý chính 2", "Ý chính 3"]
         }}
       ]
     }}
@@ -37,7 +41,8 @@ def generate_knowledge_map(cleaned_text: str, total_pages: int, provider: str = 
         raw_json = call_llm_json(
             prompt=cleaned_text,
             system_prompt=system_prompt,
-            provider=provider
+            provider=provider if provider is not None else provider_for("ai1"),
+            max_tokens=4000,
         )
 
         # Load JSON string thành Python Dictionary
@@ -45,12 +50,11 @@ def generate_knowledge_map(cleaned_text: str, total_pages: int, provider: str = 
         return knowledge_map
 
     except json.JSONDecodeError as e:
-        print(f"Lỗi khi ép kiểu JSON: {e}")
-        print(f"Chuỗi LLM trả về: {raw_json}")
+        print(f"Lỗi khi ép kiểu JSON (độ dài nội dung: {len(raw_json) if 'raw_json' in locals() else 0} ký tự).")
         # Trả về fallback schema để không làm sập luồng của TV3
         return {"document_title": "Lỗi phân tích", "sections": []}
     except Exception as e:
-        print(f"Lỗi gọi LLM API: {e}")
+        print(f"Lỗi gọi LLM API ({type(e).__name__}).")
         return {"document_title": "Lỗi hệ thống", "sections": []}
 
 # --- Block code dùng để test nhanh file này độc lập ---

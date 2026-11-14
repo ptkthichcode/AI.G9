@@ -1,13 +1,6 @@
 from typing import List
-# Đảm bảo import đúng từ file schemas.py ở thư mục app
 from backend.app.schemas import DocumentSection, FeasibilityStatus
-
-# Hệ số nhân thời gian dựa trên độ khó của tài liệu
-DIFFICULTY_WEIGHTS = {
-    "Dễ": 1.0,
-    "Trung bình": 1.3,
-    "Khó": 1.8
-}
+from core.feasibility import evaluate_feasibility_minutes
 
 def evaluate_feasibility(
         sections: List[DocumentSection],
@@ -18,23 +11,33 @@ def evaluate_feasibility(
     Tính thời gian tối thiểu T_min và so sánh với tổng quỹ thời gian T_avail.
     Nếu T_min > T_avail -> Khóa Mức A/A+ (is_tier_1_locked = True)
     """
-    # Tính T_min (tổng thời gian tối thiểu cần thiết, có nhân hệ số độ khó)
-    total_min_minutes = 0.0
-    for sec in sections:
-        weight = DIFFICULTY_WEIGHTS.get(sec.difficulty, 1.0)
-        total_min_minutes += sec.estimated_minutes * weight
-
-    # Tính T_avail (tổng quỹ thời gian thực tế người dùng có)
-    total_available_minutes = available_hours_per_day * 60 * days_left
-
-    # So sánh và trả về kết quả cho Frontend
-    if total_min_minutes > total_available_minutes:
+    if days_left <= 0 or available_hours_per_day < 0:
+        raise ValueError("Số ngày và quỹ thời gian không hợp lệ.")
+    total_minutes = sum(
+        max(0, int(section.estimated_minutes))
+        for section in sections
+        if not section.deducted
+    )
+    feasibility = evaluate_feasibility_minutes(
+        total_minutes,
+        int(available_hours_per_day * 60 + 0.5),
+        days_left,
+    )
+    if feasibility["is_tier_1_locked"]:
         return FeasibilityStatus(
             is_tier_1_locked=True,
-            warning_message=f"Tải nhận thức quá lớn ({int(total_min_minutes)} phút cần thiết so với {int(total_available_minutes)} phút hiện có). Đã khóa mục tiêu Mức A/A+."
+            warning_message=(
+                f"Tải học tập quá lớn ({feasibility['remaining_required_minutes']} phút cần thiết "
+                f"so với {feasibility['user_available_minutes']} phút hiện có). "
+                "Đã khóa mục tiêu Mức A/A+."
+            ),
+            tier_locked=feasibility["tier_locked"],
+            tier_lock_reasons=feasibility["tier_lock_reasons"],
         )
 
     return FeasibilityStatus(
         is_tier_1_locked=False,
-        warning_message="Quỹ thời gian khả thi cho mục tiêu Mức A/A+."
+        warning_message="Quỹ thời gian khả thi cho mục tiêu Mức A/A+.",
+        tier_locked=feasibility["tier_locked"],
+        tier_lock_reasons=feasibility["tier_lock_reasons"],
     )

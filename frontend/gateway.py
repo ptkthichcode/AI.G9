@@ -1,0 +1,241 @@
+"""Gateway for in-process AI services or the optional FastAPI backend."""
+
+import os
+from pathlib import Path
+
+import requests
+
+from core.pipeline import (
+    ask_assistant as _ask_assistant,
+    checkout_generate as _checkout_generate,
+    checkout_grade as _checkout_grade,
+    parse_document as _parse_document,
+    parse_text as _parse_text,
+    scan_draft as _scan_draft,
+    verbal_generate as _verbal_generate,
+    verbal_grade as _verbal_grade,
+)
+from ai.tv1_parsing_quiz.review_quiz import generate_review_questions as _generate_review_questions
+from core.review import grade_review_question as _grade_review_question
+from core.feasibility import validate_plan_dates as _validate_plan_dates
+from core.schedule_logic import build_plan_schedule as _build_plan_schedule
+
+REQUEST_TIMEOUT_SECONDS = 45
+
+
+def _backend_url():
+    return os.environ.get("BACKEND_URL", "").strip().rstrip("/")
+
+
+def _post(path, *, json_data=None, files=None, expected_type=dict):
+    base_url = _backend_url()
+    if not base_url:
+        raise RuntimeError("BACKEND_URL is not configured")
+    try:
+        response = requests.post(
+            f"{base_url}{path}",
+            json=json_data,
+            files=files,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        result = response.json()
+    except (requests.RequestException, ValueError) as error:
+        response = getattr(error, "response", None)
+        if response is not None:
+            try:
+                detail = response.json().get("detail")
+            except (ValueError, AttributeError):
+                detail = None
+            if detail:
+                return {"error": str(detail)}
+        return {"error": f"Không thể kết nối dịch vụ học tập: {error}"}
+    if not isinstance(result, expected_type):
+        return {"error": "Dịch vụ học tập trả về dữ liệu không hợp lệ."}
+    return result
+
+
+def parse_document(path):
+    if not _backend_url():
+        return _parse_document(path)
+    try:
+        with Path(path).open("rb") as document:
+            return _post(
+                "/api/v1/parse/document",
+                files={"file": (Path(path).name, document)},
+            )
+    except OSError as error:
+        return {"error": f"Không thể mở tài liệu: {error}"}
+
+
+def parse_text(title, text):
+    if not _backend_url():
+        return _parse_text(title, text)
+    return _post("/api/v1/parse/text", json_data={"title": title, "text": text})
+
+
+def scan_draft(assignment_text, draft_text):
+    if not _backend_url():
+        return _scan_draft(assignment_text, draft_text)
+    return _post(
+        "/api/v1/plan/draft",
+        json_data={"assignment_text": assignment_text, "draft_text": draft_text},
+    )
+
+
+def ask_assistant(question, sections, assignment_text=None):
+    if not _backend_url():
+        return _ask_assistant(question, sections, assignment_text)
+    return _post(
+        "/api/v1/assistant/ask",
+        json_data={
+            "question": question,
+            "sections": sections or [],
+            "assignment_text": assignment_text,
+        },
+    )
+
+
+def _checkout(branch, stage, **kwargs):
+    if not _backend_url():
+        service = _checkout_generate if stage == "generate" else _checkout_grade
+        return service(branch, **kwargs)
+    return _post(
+        "/api/v1/checkout",
+        json_data={"branch": branch, "stage": stage, "payload": kwargs},
+    )
+
+
+def checkout_generate(branch, **kwargs):
+    return _checkout(branch, "generate", **kwargs)
+
+
+def checkout_grade(branch, **kwargs):
+    return _checkout(branch, "grade", **kwargs)
+
+
+def verbal_generate(**kwargs):
+    if not _backend_url():
+        return _verbal_generate(**kwargs)
+    return _checkout("B", "generate", **kwargs)
+
+
+def verbal_grade(**kwargs):
+    if not _backend_url():
+        return _verbal_grade(**kwargs)
+    return _checkout("B", "grade", **kwargs)
+
+
+def generate_review_questions(sections, count):
+    if not _backend_url():
+        questions = _generate_review_questions(sections, count)
+        return {
+            "questions": questions,
+            "automatic_fallback": any(
+                question.get("source_kind") == "automatic" for question in questions
+            ),
+        }
+    result = _post(
+        "/api/v1/review/generate",
+        json_data={"sections": sections or [], "count": count},
+    )
+    if result.get("error"):
+        questions = _generate_review_questions(sections, count)
+        return {
+            "questions": questions,
+            "automatic_fallback": True,
+            "warning": result["error"],
+        }
+    return result
+
+
+def grade_review(question, answer):
+    if not _backend_url():
+        return {"correct": _grade_review_question(question, answer)}
+    return _post(
+        "/api/v1/review/grade",
+        json_data={"question": question, "answer": answer},
+    )
+
+
+def validate_plan_dates(start_date, deadline_at, now=None):
+    if not _backend_url():
+        validated_start, validated_deadline = _validate_plan_dates(
+            start_date, deadline_at, now=now
+        )
+        return {
+            "start_date": validated_start.isoformat(),
+            "deadline_at": validated_deadline.isoformat(),
+        }
+    return _post(
+        "/api/v1/schedule/validate-dates",
+        json_data={
+            "start_date": start_date.isoformat(),
+            "deadline_at": deadline_at.isoformat(),
+            "now": now.isoformat() if now else None,
+        },
+    )
+
+
+def build_plan_schedule(
+    sections,
+    target_tier,
+    daily_minutes,
+    *,
+    deadline_at,
+    previous_schedule=None,
+    start_date,
+    review_questions=None,
+    incorrect_question_ids=None,
+    review_sections=None,
+    now=None,
+    allow_past_start=False,
+):
+    if not _backend_url():
+        if not allow_past_start:
+            _validate_plan_dates(start_date, deadline_at, now=now)
+        return _build_plan_schedule(
+            sections,
+            target_tier,
+            daily_minutes,
+            deadline_at=deadline_at,
+            previous_schedule=previous_schedule,
+            start_date=start_date,
+            review_questions=review_questions,
+            incorrect_question_ids=incorrect_question_ids,
+            review_sections=review_sections,
+            now=now,
+        )
+    return _post(
+        "/api/v1/schedule/build-plan",
+        json_data={
+            "sections": sections or [],
+            "target_tier": target_tier,
+            "daily_minutes": daily_minutes,
+            "start_date": start_date.isoformat(),
+            "deadline_at": deadline_at.isoformat(),
+            "previous_schedule": previous_schedule or [],
+            "review_questions": review_questions or [],
+            "incorrect_question_ids": incorrect_question_ids or [],
+            "review_sections": review_sections or sections or [],
+            "now": now.isoformat() if now else None,
+            "allow_past_start": bool(allow_past_start),
+        },
+        expected_type=list,
+    )
+
+
+__all__ = [
+    "ask_assistant",
+    "checkout_generate",
+    "checkout_grade",
+    "generate_review_questions",
+    "grade_review",
+    "build_plan_schedule",
+    "validate_plan_dates",
+    "parse_document",
+    "parse_text",
+    "scan_draft",
+    "verbal_generate",
+    "verbal_grade",
+]

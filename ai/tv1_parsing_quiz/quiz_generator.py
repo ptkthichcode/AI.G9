@@ -1,7 +1,14 @@
 import json
-from ai.llm_client import call_llm_json
+from typing import Optional
+from ai.llm_client import call_llm_json, provider_for
+from core.constants import VIETNAMESE_CASE_RULE
 
-def generate_diagnostic_quiz(cleaned_text: str, knowledge_map: dict, num_questions: int = 5, provider: str = "gemini") -> dict:
+def generate_diagnostic_quiz(
+    cleaned_text: str,
+    knowledge_map: dict,
+    num_questions: int = 5,
+    provider: Optional[str] = None,
+) -> dict:
     """
     Sinh Quiz chẩn đoán từ tài liệu và map mỗi câu hỏi vào ID của Knowledge Map
     để khấu trừ tiến độ học tập.
@@ -16,6 +23,7 @@ def generate_diagnostic_quiz(cleaned_text: str, knowledge_map: dict, num_questio
     {sections_info}
     
     YÊU CẦU:
+    {VIETNAMESE_CASE_RULE}
     1. Trải đều câu hỏi ra các mục khác nhau.
     2. Mỗi câu hỏi phải có 4 đáp án (A, B, C, D) và chỉ 1 đáp án đúng.
     3. Gắn chính xác 'section_id' cho mỗi câu hỏi dựa vào Danh sách các mục ở trên, để hệ thống biết câu hỏi này dùng để kiểm tra kiến thức của mục nào.
@@ -43,17 +51,18 @@ def generate_diagnostic_quiz(cleaned_text: str, knowledge_map: dict, num_questio
         raw_json = call_llm_json(
             prompt=cleaned_text,
             system_prompt=system_prompt,
-            provider=provider
+            provider=provider if provider is not None else provider_for("ai1"),
+            max_tokens=4000,
         )
 
         quiz_data = json.loads(raw_json)
         return quiz_data
 
     except json.JSONDecodeError as e:
-        print(f"Lỗi khi ép kiểu JSON Quiz: {e}")
+        print(f"Lỗi khi ép kiểu JSON Quiz (độ dài nội dung: {len(raw_json) if 'raw_json' in locals() else 0} ký tự).")
         return {"quiz": []}
     except Exception as e:
-        print(f"Lỗi gọi LLM API: {e}")
+        print(f"Lỗi gọi LLM API ({type(e).__name__}).")
         return {"quiz": []}
 
 # --- Block code test nhanh độc lập ---
