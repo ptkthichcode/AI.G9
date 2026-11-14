@@ -1,1 +1,2 @@
 -r ../requirements.txt
+streamlit-cookies-controller>=0.0.4

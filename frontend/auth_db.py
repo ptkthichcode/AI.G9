@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import datetime
+import secrets
 from core.schedule_logic import current_study_date
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "app_data.db")
@@ -62,6 +63,15 @@ def init_db():
         assignment_text TEXT DEFAULT '',
         plan_confirmed INTEGER DEFAULT 0,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        expires_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
     """)
@@ -184,6 +194,47 @@ def login_user(username: str, password: str):
     if user:
         return True, dict(user)
     return False, "Tên đăng nhập hoặc mật khẩu không chính xác!"
+
+
+def create_auth_session(user_id: int, lifetime_days: int = 30) -> str:
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires_at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=lifetime_days)
+    conn = get_connection()
+    conn.execute("DELETE FROM auth_sessions WHERE expires_at <= CURRENT_TIMESTAMP")
+    conn.execute(
+        "INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+        (token_hash, user_id, expires_at.isoformat()),
+    )
+    conn.commit()
+    conn.close()
+    return token
+
+
+def get_user_by_session(token: str):
+    if not token:
+        return None
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    conn = get_connection()
+    row = conn.execute(
+        """SELECT u.id, u.username, u.full_name, u.role
+           FROM auth_sessions AS s
+           JOIN users AS u ON u.id = s.user_id
+           WHERE s.token_hash = ? AND s.expires_at > CURRENT_TIMESTAMP""",
+        (token_hash,),
+    ).fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def revoke_auth_session(token: str):
+    if not token:
+        return
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    conn = get_connection()
+    conn.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (token_hash,))
+    conn.commit()
+    conn.close()
 
 def load_user_data(user_id: int):
     conn = get_connection()

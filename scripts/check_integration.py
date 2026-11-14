@@ -20,6 +20,7 @@ IMPORT_TO_PACKAGE = {
     "dotenv": "python-dotenv",
     "google": "google-genai",
     "multipart": "python-multipart",
+    "streamlit_cookies_controller": "streamlit-cookies-controller",
 }
 
 

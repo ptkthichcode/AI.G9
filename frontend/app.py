@@ -1,4 +1,5 @@
 import streamlit as st
+from streamlit_cookies_controller import CookieController
 import datetime
 import html
 import json
@@ -36,6 +37,7 @@ from core.schedule_logic import (
 from frontend.auth_db import (
     init_db, register_user, login_user,
     load_user_data, save_user_data,
+    create_auth_session, get_user_by_session, revoke_auth_session,
     get_all_users_for_admin, delete_user_by_admin, reset_all_test_data_by_admin
 )
 from core.adapters import difficulty_to_display, normalize_quiz
@@ -64,6 +66,8 @@ from frontend.checkout_logic import (
 
 # Khởi tạo cơ sở dữ liệu SQLite cục bộ
 init_db()
+COOKIE_NAME = "adaptive_study_session"
+cookie_controller = CookieController(key="adaptive_study_session_controller")
 
 # ==============================================================================
 # PLANPULSE AI - NỀN TẢNG LẬP LỊCH THÍCH ỨNG & CHỐNG TRÌ HOÃN
@@ -1144,6 +1148,70 @@ def _safe_date_input_value(key, fallback, minimum):
     return value
 
 
+def _initialize_authenticated_user(user):
+    st.session_state.current_user = user
+    user_data = load_user_data(user["id"])
+    if user_data:
+        for key in (
+            "streak_days", "streak_lit", "target_tier", "deadline_date",
+            "start_date", "daily_time_budget", "sections", "schedule",
+            "simulated_overdue", "step", "study_branch", "study_status",
+            "document_text", "document_title", "assignment_text",
+            "streak_last_credited_day",
+        ):
+            if key in user_data:
+                st.session_state[key] = user_data[key]
+        st.session_state.deadline_time = _parse_time(user_data.get("deadline_time"))
+        st.session_state.daily_time_budget_minutes = min(
+            180, max(15, int(round(float(user_data["daily_time_budget"]) * 60 / 15) * 15))
+        )
+        st.session_state.sections = _normalize_saved_sections(user_data["sections"])
+        st.session_state.plan_confirmed = bool(user_data.get("plan_confirmed", False))
+        st.session_state.timer_state = _normalized_timer_state(user_data.get("timer_state", {}))
+    else:
+        st.session_state.streak_days = 0
+        st.session_state.streak_lit = False
+        st.session_state.target_tier = "tier_2"
+        st.session_state.deadline_date = current_study_date() + datetime.timedelta(days=3)
+        st.session_state.start_date = current_study_date()
+        st.session_state.deadline_time = datetime.time(23, 59)
+        st.session_state.daily_time_budget = 1.5
+        st.session_state.daily_time_budget_minutes = 90
+        st.session_state.sections = []
+        st.session_state.schedule = []
+        st.session_state.plan_confirmed = False
+        st.session_state.simulated_overdue = False
+        st.session_state.step = "1_input"
+        st.session_state.study_branch = "theory"
+        st.session_state.study_status = "new"
+        st.session_state.document_text = ""
+        st.session_state.document_title = ""
+        st.session_state.assignment_text = ""
+        st.session_state.streak_last_credited_day = None
+        st.session_state.timer_state = _default_timer_state()
+    status_values = {"new": "Mới học (0%)", "continue": "Học tiếp", "review": "Ôn lại lỗ hổng"}
+    st.session_state.study_status_selector = status_values.get(
+        st.session_state.study_status, "Mới học (0%)"
+    )
+    st.session_state.study_branch_selector = (
+        "Nhánh B: chạy deadline"
+        if st.session_state.study_branch == "deadline"
+        else "Nhánh A: học lý thuyết"
+    )
+    st.session_state.deadline_date_ui = st.session_state.deadline_date
+    st.session_state.start_date_ui = st.session_state.start_date
+    st.session_state.deadline_time_ui = st.session_state.deadline_time
+    st.session_state.budget_minutes_ui = st.session_state.daily_time_budget_minutes
+    st.session_state.timer_mode_selector = (
+        "Theo quỹ ngày" if st.session_state.timer_state["mode"] == "daily_budget"
+        else f"Pomodoro {POMODORO_MINUTES} phút"
+    )
+    st.session_state.assistant_messages = []
+    st.session_state.document_title_input = st.session_state.document_title
+    st.session_state.document_text_input = ""
+    st.session_state.assignment_text_input = st.session_state.assignment_text
+
+
 nav_options = [
     ("1_input", "01. Roadmap & Khấu trừ"),
     ("2_feasibility", "02. Cổng kiểm tra tải & mục tiêu"),
@@ -1183,6 +1251,9 @@ def render_app_header():
                         st.rerun()
                     if st.button("Đăng xuất", key="account_logout", use_container_width=True):
                         persist_current_user_state()
+                        revoke_auth_session(st.session_state.get("remembered_session_token"))
+                        cookie_controller.remove(COOKIE_NAME)
+                        st.session_state.pop("remembered_session_token", None)
                         st.session_state.current_user = None
                         st.rerun()
                 else:
@@ -1227,6 +1298,14 @@ def render_app_header():
                     st.session_state.dark_mode = not dark_mode
                     st.rerun()
 
+# Khôi phục phiên từ cookie sau khi Streamlit tạo session mới do reload trang.
+if st.session_state.current_user is None:
+    remembered_token = cookie_controller.get(COOKIE_NAME)
+    remembered_user = get_user_by_session(remembered_token)
+    if remembered_user:
+        st.session_state.remembered_session_token = remembered_token
+        _initialize_authenticated_user(remembered_user)
+
 # ==============================================================================
 # MÀN HÌNH ĐĂNG NHẬP / ĐĂNG KÝ
 # ==============================================================================
@@ -1247,89 +1326,13 @@ if st.session_state.current_user is None:
                     if submit_login:
                         success, res = login_user(login_username, login_password)
                         if success:
-                            st.session_state.current_user = res
-                            user_data = load_user_data(res["id"])
-                            if user_data:
-                                st.session_state.streak_days = user_data["streak_days"]
-                                st.session_state.streak_lit = user_data["streak_lit"]
-                                st.session_state.target_tier = user_data["target_tier"]
-                                st.session_state.deadline_date = user_data["deadline_date"]
-                                st.session_state.start_date = user_data["start_date"]
-                                st.session_state.daily_time_budget = user_data["daily_time_budget"]
-                                st.session_state.deadline_time = _parse_time(user_data.get("deadline_time"))
-                                st.session_state.daily_time_budget_minutes = min(
-                                    180,
-                                    max(15, int(round(float(user_data["daily_time_budget"]) * 60 / 15) * 15))
-                                )
-                                st.session_state.sections = _normalize_saved_sections(user_data["sections"])
-                                st.session_state.schedule = user_data["schedule"]
-                                st.session_state.plan_confirmed = bool(
-                                    user_data.get("plan_confirmed", False)
-                                )
-                                st.session_state.simulated_overdue = user_data["simulated_overdue"]
-                                st.session_state.step = user_data["step"]
-                                st.session_state.study_branch = user_data.get("study_branch", "theory")
-                                st.session_state.study_status = user_data.get("study_status", "new")
-                                st.session_state.document_text = user_data.get("document_text", "")
-                                st.session_state.document_title = user_data.get("document_title", "")
-                                st.session_state.assignment_text = user_data.get("assignment_text", "")
-                                st.session_state.timer_state = _normalized_timer_state(
-                                    user_data.get("timer_state", {})
-                                )
-                                st.session_state.streak_last_credited_day = user_data.get(
-                                    "streak_last_credited_day"
-                                )
-                            else:
-                                st.session_state.streak_days = 0
-                                st.session_state.streak_lit = False
-                                st.session_state.target_tier = "tier_2"
-                                st.session_state.deadline_date = current_study_date() + datetime.timedelta(days=3)
-                                st.session_state.start_date = current_study_date()
-                                st.session_state.deadline_time = datetime.time(23, 59)
-                                st.session_state.daily_time_budget = 1.5
-                                st.session_state.daily_time_budget_minutes = 90
-                                st.session_state.sections = []
-                                st.session_state.schedule = []
-                                st.session_state.plan_confirmed = False
-                                st.session_state.simulated_overdue = False
-                                st.session_state.step = "1_input"
-                                st.session_state.study_branch = "theory"
-                                st.session_state.study_status = "new"
-                                st.session_state.document_text = ""
-                                st.session_state.document_title = ""
-                                st.session_state.assignment_text = ""
-                                st.session_state.streak_last_credited_day = None
-                                st.session_state.timer_state = _default_timer_state()
-                            status_values = {"new": "Mới học (0%)", "continue": "Học tiếp", "review": "Ôn lại lỗ hổng"}
-                            st.session_state.study_status_selector = status_values.get(
-                                st.session_state.study_status, "Mới học (0%)"
+                            _initialize_authenticated_user(res)
+                            st.session_state.remembered_session_token = create_auth_session(res["id"])
+                            cookie_controller.set(
+                                COOKIE_NAME,
+                                st.session_state.remembered_session_token,
+                                max_age=30 * 24 * 60 * 60,
                             )
-                            st.session_state.study_branch_selector = (
-                                "Nhánh B: chạy deadline"
-                                if st.session_state.study_branch == "deadline"
-                                else "Nhánh A: học lý thuyết"
-                            )
-                            st.session_state.deadline_date_ui = st.session_state.deadline_date
-                            st.session_state.start_date_ui = st.session_state.start_date
-                            st.session_state.deadline_time_ui = st.session_state.deadline_time
-                            st.session_state.budget_minutes_ui = st.session_state.daily_time_budget_minutes
-                            st.session_state.timer_mode_selector = (
-                                "Theo quỹ ngày" if st.session_state.timer_state["mode"] == "daily_budget"
-                                else f"Pomodoro {POMODORO_MINUTES} phút"
-                            )
-                            st.session_state.assistant_messages = [{
-                                "role": "assistant",
-                                "text": (
-                                    "Chào bạn! Mình là Trợ lý Ảo Hỗ trợ Bài tập. Mình giúp bạn tra cứu nhanh "
-                                    "khái niệm/công thức trong tài liệu và gợi ý từng bước tư duy Socratic "
-                                    "(Tuyệt đối không làm hộ hay viết hộ bài tập)."
-                                ),
-                                "refused": False,
-                                "sources": [],
-                            }]
-                            st.session_state.document_title_input = st.session_state.document_title
-                            st.session_state.document_text_input = ""
-                            st.session_state.assignment_text_input = st.session_state.assignment_text
                             ui_alert("success", f"Xác thực thành công: {res['full_name']}")
                             time.sleep(0.5)
                             st.rerun()
