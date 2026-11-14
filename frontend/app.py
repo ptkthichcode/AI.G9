@@ -34,7 +34,7 @@ from core.schedule_logic import (
     review_day_capacity,
 )
 from frontend.auth_db import (
-    init_db, register_user, login_user, 
+    init_db, register_user, login_user,
     load_user_data, save_user_data,
     get_all_users_for_admin, delete_user_by_admin, reset_all_test_data_by_admin
 )
@@ -84,6 +84,17 @@ def fmt_mono(text):
         escaped,
     )
 
+
+def ui_alert(kind, text):
+    """Render an alert whose colors follow the active light/dark palette."""
+    if kind not in {"success", "info", "warning", "danger"}:
+        raise ValueError(f"Unknown alert kind: {kind}")
+    st.markdown(
+        f'<div class="asf-alert asf-alert-{kind}" role="{"alert" if kind in {"warning", "danger"} else "status"}">{text}</div>',
+        unsafe_allow_html=True,
+    )
+
+
 THEME_PALETTES = {
     "light": {
         "bg": "#F8FAFC", "page-bg": "#F8FAFC",
@@ -96,7 +107,7 @@ THEME_PALETTES = {
         "success": "#166534", "success-soft": "#F0FDF4", "success-border": "#86EFAC",
         "warning": "#92400E", "warning-soft": "#FFFBEB", "warning-border": "#FCD34D",
         "danger": "#991B1B", "danger-soft": "#FEF2F2", "danger-border": "#FCA5A5",
-        "info": "#1D4ED8", "info-soft": "#EFF6FF",
+        "info": "#1D4ED8", "info-soft": "#EFF6FF", "info-border": "#93C5FD",
         "code-bg": "#0F172A", "code-text": "#E2E8F0",
         "disabled-bg": "#E2E8F0", "disabled-text": "#334155",
     },
@@ -111,7 +122,7 @@ THEME_PALETTES = {
         "success": "#86EFAC", "success-soft": "#17362F", "success-border": "#34775A",
         "warning": "#FCD34D", "warning-soft": "#3A2D1C", "warning-border": "#8A682A",
         "danger": "#FDA4AF", "danger-soft": "#3B202B", "danger-border": "#85414D",
-        "info": "#93C5FD", "info-soft": "#1D304B",
+        "info": "#93C5FD", "info-soft": "#1D304B", "info-border": "#4D7FB8",
         "code-bg": "#080D16", "code-text": "#E2E8F0",
         "disabled-bg": "#263449", "disabled-text": "#E2E8F0",
     },
@@ -540,6 +551,13 @@ div[data-testid="stButton"] > button:focus:not(:active) {
     border-color: var(--accent) !important;
     color: var(--on-accent) !important;
 }
+[data-testid="stForm"] label,
+[data-testid="stTabs"] button[role="tab"] {
+    color: var(--text-primary) !important;
+}
+[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+    color: var(--accent) !important;
+}
 [data-testid="stSlider"] [role="slider"] { background: var(--accent); }
 .auth-title { color: var(--accent-strong); }
 .auth-desc, .asf-caption, .asf-hero-label, .asf-task-meta,
@@ -824,6 +842,183 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent) !impor
 [data-testid="stMarkdownContainer"] .asf-feasibility-ok {
     color: var(--success) !important;
 }
+/* Streamlit form submits use primaryFormSubmit, not primary. */
+[data-testid="stFormSubmitButton"] > button:is(
+    [kind="primary"],
+    [kind="primaryFormSubmit"],
+    [data-testid="stBaseButton-primaryFormSubmit"]
+):not(:disabled) {
+    background: var(--accent) !important;
+    background-image: none !important;
+    border-color: var(--accent) !important;
+    color: var(--on-accent) !important;
+}
+[data-testid="stFormSubmitButton"] > button:is(
+    [kind="primary"],
+    [kind="primaryFormSubmit"],
+    [data-testid="stBaseButton-primaryFormSubmit"]
+):not(:disabled) :is(p, span, div) {
+    color: var(--on-accent) !important;
+}
+[data-testid="stFormSubmitButton"] > button:is(
+    [kind="primary"],
+    [kind="primaryFormSubmit"],
+    [data-testid="stBaseButton-primaryFormSubmit"]
+):hover:not(:disabled) {
+    background: var(--accent-hover) !important;
+    border-color: var(--accent-hover) !important;
+}
+
+/* Keep Streamlit's native containers in sync with the app theme. */
+html, body, .stApp,
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"],
+[data-testid="stHeader"],
+[data-testid="stSidebar"],
+[data-testid="stSidebarContent"],
+[data-testid="stBottomBlockContainer"] {
+    background-color: var(--bg) !important;
+}
+[data-testid="stMainBlockContainer"],
+[data-testid="stVerticalBlock"],
+[data-testid="stHorizontalBlock"],
+[data-testid="stForm"] {
+    background-color: transparent !important;
+}
+[data-testid="stVerticalBlockBorderWrapper"],
+[data-testid="stExpander"],
+[data-testid="stPopover"],
+[data-testid="stDialog"],
+[data-testid="stModal"],
+[data-testid="stDataFrame"],
+[data-testid="stTable"],
+[data-testid="stMetric"],
+[data-testid="stStatusWidget"] {
+    background-color: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+[data-baseweb="popover"],
+[data-baseweb="menu"],
+[data-baseweb="select"],
+[data-baseweb="input"],
+[role="listbox"],
+[role="option"] {
+    background-color: var(--surface) !important;
+    color: var(--text) !important;
+}
+[data-testid="stExpander"] details,
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] [data-testid="stExpanderDetails"] {
+    background-color: var(--surface) !important;
+    color: var(--text) !important;
+}
+[data-testid="stTextInput"] > div,
+[data-testid="stTextArea"] > div,
+[data-testid="stNumberInput"] > div,
+[data-testid="stDateInput"] > div,
+[data-testid="stTimeInput"] > div,
+[data-testid="stSelectbox"] > div,
+[data-testid="stMultiSelect"] > div,
+[data-testid="stChatInput"] > div {
+    background-color: transparent !important;
+}
+.asf-alert {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 8px 0;
+    padding: 10px 12px;
+    border: 1px solid;
+    border-radius: 10px;
+    color: var(--text) !important;
+}
+.asf-alert-success {
+    background: var(--success-soft) !important;
+    border-color: var(--success-border) !important;
+    color: var(--success) !important;
+}
+.asf-alert-info {
+    background: var(--info-soft) !important;
+    border-color: var(--info-border) !important;
+    color: var(--info) !important;
+}
+.asf-alert-warning {
+    background: var(--warning-soft) !important;
+    border-color: var(--warning-border) !important;
+    color: var(--warning) !important;
+}
+.asf-alert-danger {
+    background: var(--danger-soft) !important;
+    border-color: var(--danger-border) !important;
+    color: var(--danger) !important;
+}
+.asf-alert * { color: inherit !important; background: transparent !important; }
+[data-testid="stSegmentedControl"] [role="radio"],
+[data-testid="stSegmentedControl"] button,
+[data-testid="stRadio"] [role="radio"],
+[data-testid="stCheckbox"] label,
+[data-testid="stToggle"] label {
+    background: var(--surface) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text) !important;
+}
+[data-testid="stSegmentedControl"] [role="radio"] *,
+[data-testid="stSegmentedControl"] button *,
+[data-testid="stRadio"] [role="radio"] *,
+[data-testid="stCheckbox"] label *,
+[data-testid="stToggle"] label * {
+    color: inherit !important;
+}
+[data-testid="stSegmentedControl"] [role="radio"]:hover,
+[data-testid="stSegmentedControl"] button:hover,
+[data-testid="stRadio"] [role="radio"]:hover,
+[data-testid="stCheckbox"] label:hover,
+[data-testid="stToggle"] label:hover {
+    background: var(--surface-2) !important;
+}
+[data-testid="stSegmentedControl"] [role="radio"][aria-checked="true"],
+[data-testid="stSegmentedControl"] button[aria-pressed="true"],
+[data-testid="stRadio"] [role="radio"][aria-checked="true"] {
+    background: var(--accent-soft) !important;
+    border-color: var(--accent) !important;
+    color: var(--accent-strong) !important;
+}
+[data-testid="stSegmentedControl"] [role="radio"][aria-disabled="true"],
+[data-testid="stRadio"] [role="radio"][aria-disabled="true"],
+[data-testid="stCheckbox"] input:disabled,
+[data-testid="stToggle"] input:disabled {
+    background: var(--disabled-bg) !important;
+    color: var(--disabled-text) !important;
+    opacity: 1 !important;
+}
+[data-testid="stProgress"] > div,
+[data-testid="stProgress"] [role="progressbar"] {
+    background: var(--surface-2) !important;
+}
+[data-testid="stProgress"] [role="progressbar"] > div {
+    background: var(--accent) !important;
+}
+[data-testid="stStatusWidget"],
+[data-testid="stToast"] {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+[data-testid="stStatusWidget"] *,
+[data-testid="stToast"] * {
+    color: var(--text) !important;
+}
+[data-testid="stTextInput"] input:disabled,
+[data-testid="stTextArea"] textarea:disabled,
+[data-testid="stNumberInput"] input:disabled,
+[data-testid="stDateInput"] input:disabled,
+[data-testid="stTimeInput"] input:disabled,
+[data-testid="stSelectbox"] [aria-disabled="true"] {
+    background: var(--disabled-bg) !important;
+    color: var(--disabled-text) !important;
+    -webkit-text-fill-color: var(--disabled-text) !important;
+    opacity: 1 !important;
+}
 </style>""".replace("/*__THEME_VARS__*/", f":root {{\n{_theme_vars}\n}}"), unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
@@ -936,6 +1131,19 @@ def _parse_time(value):
         return datetime.time(23, 59)
 
 
+def _safe_date_input_value(key, fallback, minimum):
+    """Keep persisted Streamlit widget state inside the current valid range."""
+    value = st.session_state.get(key, fallback)
+    if isinstance(value, datetime.datetime):
+        value = value.date()
+    if not isinstance(value, datetime.date):
+        value = fallback
+    if value < minimum:
+        value = minimum
+    st.session_state[key] = value
+    return value
+
+
 nav_options = [
     ("1_input", "01. Roadmap & Khấu trừ"),
     ("2_feasibility", "02. Cổng kiểm tra tải & mục tiêu"),
@@ -978,7 +1186,7 @@ def render_app_header():
                         st.session_state.current_user = None
                         st.rerun()
                 else:
-                    st.info("Đăng nhập để tiếp tục học tập.")
+                    ui_alert("info", "Đăng nhập để tiếp tục học tập.")
 
     if current_user:
         nav_icons = {
@@ -1024,24 +1232,18 @@ def render_app_header():
 # ==============================================================================
 if st.session_state.current_user is None:
     render_app_header()
-    st.markdown("""
-    <div style="text-align:center; margin-top:30px; margin-bottom:24px;">
-        <h2 class="auth-title" style="font-weight:800; margin-bottom:4px; letter-spacing:-0.5px;">Adaptive Study Flow</h2>
-        <p class="auth-desc" style="font-size:14px;">Lập lịch học tập thích ứng theo mục tiêu và quỹ thời gian của bạn</p>
-    </div>
-    """, unsafe_allow_html=True)
 
     _, c_auth, _ = st.columns([1, 1.1, 1])
     with c_auth:
         with st.container(border=True):
             tab_login, tab_register = st.tabs(["Đăng nhập", "Đăng ký tài khoản"])
-            
+
             with tab_login:
                 with st.form("login_form"):
                     login_username = st.text_input("Tên đăng nhập:", placeholder="Nhập tên đăng nhập...")
                     login_password = st.text_input("Mật khẩu:", type="password", placeholder="Nhập mật khẩu...")
                     submit_login = st.form_submit_button("Đăng nhập", type="primary", use_container_width=True)
-                    
+
                     if submit_login:
                         success, res = login_user(login_username, login_password)
                         if success:
@@ -1128,11 +1330,11 @@ if st.session_state.current_user is None:
                             st.session_state.document_title_input = st.session_state.document_title
                             st.session_state.document_text_input = ""
                             st.session_state.assignment_text_input = st.session_state.assignment_text
-                            st.success(f"Xác thực thành công: {res['full_name']}")
+                            ui_alert("success", f"Xác thực thành công: {res['full_name']}")
                             time.sleep(0.5)
                             st.rerun()
                         else:
-                            st.error(res)
+                            ui_alert("danger", res)
 
             with tab_register:
                 with st.form("register_form"):
@@ -1141,16 +1343,16 @@ if st.session_state.current_user is None:
                     reg_pwd = st.text_input("Mật khẩu:", type="password", placeholder="Tối thiểu 6 ký tự...")
                     reg_pwd_confirm = st.text_input("Xác nhận mật khẩu:", type="password", placeholder="Nhập lại mật khẩu...")
                     submit_reg = st.form_submit_button("Tạo tài khoản", type="primary", use_container_width=True)
-                    
+
                     if submit_reg:
                         if reg_pwd != reg_pwd_confirm:
-                            st.error("Mật khẩu xác nhận không trùng khớp.")
+                            ui_alert("danger", "Mật khẩu xác nhận không trùng khớp.")
                         else:
                             success, msg = register_user(reg_username, reg_pwd, reg_fullname)
                             if success:
-                                st.success(msg)
+                                ui_alert("success", msg)
                             else:
-                                st.error(msg)
+                                ui_alert("danger", msg)
     st.stop()
 
 
@@ -1417,11 +1619,11 @@ def _render_review_question(task, question, key, attempts_remaining=True):
     ):
         result = gateway.grade_review(question, answer)
         if result.get("error"):
-            st.error(f"Không thể chấm câu trả lời: {result['error']}")
+            ui_alert("danger", f"Không thể chấm câu trả lời: {result['error']}")
             return
         correct = bool(result.get("correct"))
         if not correct and attempts_remaining:
-            st.warning("Câu trả lời chưa đúng. Bạn có thể thử lại một lần.")
+            ui_alert("warning", "Câu trả lời chưa đúng. Bạn có thể thử lại một lần.")
             session = task.setdefault("review_session", {})
             question_id = str(question.get("id") or "")
             attempts = session.setdefault("attempts", {})
@@ -1436,7 +1638,7 @@ def _render_review_question(task, question, key, attempts_remaining=True):
 def _render_review_task(task, already_checked_out, is_dead):
     questions = task.get("review_questions") or []
     if not questions:
-        st.error("Ngày ôn tập chưa có câu hỏi được lưu. Hãy tái lập lịch để tạo bộ câu hỏi.")
+        ui_alert("danger", "Ngày ôn tập chưa có câu hỏi được lưu. Hãy tái lập lịch để tạo bộ câu hỏi.")
         return
     session = task.setdefault("review_session", {})
     session.setdefault("index", 0)
@@ -1445,7 +1647,7 @@ def _render_review_task(task, already_checked_out, is_dead):
 
     if already_checked_out:
         result = task.get("review_result") or {}
-        st.success(
+        ui_alert("success",
             f'Đã hoàn thành bài ôn tập · Điểm tham khảo: '
             f'{fmt_mono(f"{result.get("score", 0)}/{result.get("total", len(questions))}")}'
         )
@@ -1671,9 +1873,9 @@ def render_hourglass_timer():
             st.markdown(f'<div class="asf-hero-hourglass">{hourglass}</div>', unsafe_allow_html=True)
 
         if no_work:
-            st.info("Đã đủ thời lượng, hãy nghiệm thu.")
+            ui_alert("info", "Đã đủ thời lượng, hãy nghiệm thu.")
         elif timer["status"] == "finished":
-            st.success("Đã hoàn thành phiên tập trung.")
+            ui_alert("success", "Đã hoàn thành phiên tập trung.")
         if frozen:
             st.caption("Lộ trình đang đóng băng; đồng hồ tạm thời không khả dụng.")
 
@@ -2106,7 +2308,7 @@ if (
     st.session_state.step in {"3_workspace", "4_discipline"}
     and plan_state["status"] == "NOT_STARTED"
 ):
-    st.info(
+    ui_alert("info",
         f'Kế hoạch bắt đầu từ ngày {plan_state["start_date"].strftime("%d/%m")} '
         f'(còn {plan_state["days_until_start"]} ngày).'
     )
@@ -2129,18 +2331,18 @@ if st.session_state.step == "admin_portal" and is_admin:
 
     st.write("---")
     st.markdown("#### Danh sách tài khoản trong cơ sở dữ liệu")
-    
+
     for u in all_users:
         u_streak = u.get("streak_days") or 0
         u_tier_value = u.get("target_tier") or "Chưa cấu hình"
         u_tier = target_names.get(u_tier_value, u_tier_value)
         is_dead = u.get("simulated_overdue", 0)
-        
+
         status_text = (
             f"Gián đoạn {OVERDUE_GRACE_HOURS}h"
             if is_dead else (f"Chuỗi: {u_streak} ngày" if u_streak > 0 else "0 ngày")
         )
-        
+
         with st.container(border=True):
             cu1, cu2, cu3, cu4 = st.columns([2, 1.5, 1.5, 1])
             with cu1:
@@ -2155,17 +2357,17 @@ if st.session_state.step == "admin_portal" and is_admin:
                     if st.button("Xóa tài khoản", key=f"del_u_{u['id']}", use_container_width=True):
                         ok, msg = delete_user_by_admin(u["id"])
                         if ok:
-                            st.success(msg)
+                            ui_alert("success", msg)
                             time.sleep(0.5)
                             st.rerun()
                         else:
-                            st.error(msg)
+                            ui_alert("danger", msg)
                 else:
                     st.caption("Quản trị gốc")
 
     st.write("---")
     st.markdown("#### Công cụ kiểm thử & dọn dẹp dữ liệu")
-    
+
     c_ad1, c_ad2 = st.columns(2)
     with c_ad1:
         st.markdown(f"**Kiểm thử cơ chế gián đoạn {OVERDUE_GRACE_HOURS}h:**")
@@ -2185,14 +2387,14 @@ if st.session_state.step == "admin_portal" and is_admin:
                 start_date=st.session_state.start_date,
             )
             persist_current_user_state()
-            st.success("Đã kích hoạt trạng thái quá hạn. Chuyển sang Bước 4 để xem cơ chế thích ứng.")
-            
+            ui_alert("success", "Đã kích hoạt trạng thái quá hạn. Chuyển sang Bước 4 để xem cơ chế thích ứng.")
+
     with c_ad2:
         st.markdown("**Dọn dẹp tài khoản thử nghiệm:**")
         if st.button("Xóa sạch toàn bộ tài khoản học viên (Giữ lại Admin)", type="primary", use_container_width=True):
             ok, msg = reset_all_test_data_by_admin()
             if ok:
-                st.success(msg)
+                ui_alert("success", msg)
                 time.sleep(0.8)
                 st.rerun()
 
@@ -2279,7 +2481,7 @@ elif st.session_state.step == "1_input":
                     result = gateway.parse_text(detected_name, text)
 
                 if result and result.get("error"):
-                    st.error(result["error"])
+                    ui_alert("danger", result["error"])
                 elif result:
                     prepared_sections = []
                     for item in result.get("sections", []):
@@ -2328,24 +2530,33 @@ elif st.session_state.step == "1_input":
             )
             start_date_col, deadline_date_col, deadline_time_col = st.columns(3)
             with start_date_col:
+                start_date_minimum = (
+                    st.session_state.start_date
+                    if start_date_locked
+                    else plan_state["today"]
+                )
+                _safe_date_input_value(
+                    "start_date_ui",
+                    start_date_minimum,
+                    start_date_minimum,
+                )
                 selected_start_date = st.date_input(
                     "Ngày bắt đầu",
-                    min_value=(
-                        st.session_state.start_date
-                        if start_date_locked else plan_state["today"]
-                    ),
+                    min_value=start_date_minimum,
                     key="start_date_ui",
                     disabled=start_date_locked,
                 )
             if start_date_locked:
                 st.caption("Ngày bắt đầu đã khóa vì kế hoạch đang chạy.")
             with deadline_date_col:
+                _safe_date_input_value(
+                    "deadline_date_ui",
+                    plan_state["today"],
+                    plan_state["today"],
+                )
                 selected_deadline_date = st.date_input(
                     "Ngày hạn cuối",
-                    min_value=min(
-                        st.session_state.deadline_date,
-                        plan_state["today"],
-                    ),
+                    min_value=plan_state["today"],
                     key="deadline_date_ui",
                 )
             with deadline_time_col:
@@ -2368,10 +2579,10 @@ elif st.session_state.step == "1_input":
                 )
                 if validation_result.get("error"):
                     date_validation_error = validation_result["error"]
-                    st.error(date_validation_error)
+                    ui_alert("danger", date_validation_error)
             except ValueError as error:
                 date_validation_error = str(error)
-                st.error(date_validation_error)
+                ui_alert("danger", date_validation_error)
             hours_left = max(0, (deadline_at - app_now).total_seconds() / 3600)
             if hours_left < OVERDUE_GRACE_HOURS:
                 st.markdown(
@@ -2418,7 +2629,7 @@ elif st.session_state.step == "1_input":
                 st.rerun()
 
             if selected_status == "new":
-                st.info("Ở trạng thái mới học (0%), roadmap sẽ không khấu trừ kiến thức đã biết.")
+                ui_alert("info", "Ở trạng thái mới học (0%), roadmap sẽ không khấu trừ kiến thức đã biết.")
 
     with right_col:
         with st.container(border=True):
@@ -2446,7 +2657,7 @@ elif st.session_state.step == "1_input":
             )
 
             if not st.session_state.sections:
-                st.info("Tải tài liệu hoặc nhập nội dung để dựng roadmap kiến thức.")
+                ui_alert("info", "Tải tài liệu hoặc nhập nội dung để dựng roadmap kiến thức.")
             for index, section in enumerate(st.session_state.sections):
                 is_done = bool(section.get("deducted"))
                 quizzes = section.get("quizzes") or []
@@ -2524,7 +2735,7 @@ elif st.session_state.step == "1_input":
                             ):
                                 if answer_choices.get(selected_answer) == quiz.get("correct_answer"):
                                     if st.session_state.study_status == "new":
-                                        st.success(
+                                        ui_alert("success",
                                             "Đáp án chính xác, nhưng trạng thái Mới học (0%) không cho khấu trừ."
                                         )
                                     else:
@@ -2534,7 +2745,7 @@ elif st.session_state.step == "1_input":
                                         persist_current_user_state()
                                         st.rerun()
                                 else:
-                                    st.error("Đáp án chưa chính xác. Hãy xem lại nội dung chặng rồi thử lại.")
+                                    ui_alert("danger", "Đáp án chưa chính xác. Hãy xem lại nội dung chặng rồi thử lại.")
                     else:
                         st.caption("Chặng này chưa có câu hỏi chẩn đoán; bạn có thể xác nhận tự học.")
 
@@ -2587,7 +2798,7 @@ elif st.session_state.step == "1_input":
 # ==============================================================================
 elif st.session_state.step == "2_feasibility":
     if not sections:
-        st.info("Chưa có roadmap. Quay lại Bước 1 để nạp tài liệu và quét xong trước khi chọn mục tiêu.")
+        ui_alert("info", "Chưa có roadmap. Quay lại Bước 1 để nạp tài liệu và quét xong trước khi chọn mục tiêu.")
     else:
         st.markdown(
             f'<div class="asf-feasibility-summary">Bắt đầu: '
@@ -2601,12 +2812,12 @@ elif st.session_state.step == "2_feasibility":
         if any(feasibility["tier_locked"].values()):
             for tier_key, locked in feasibility["tier_locked"].items():
                 if locked:
-                    st.warning(
+                    ui_alert("warning",
                         f'{target_names[tier_key]} bị khóa: '
                         f'{feasibility["tier_lock_reasons"][tier_key]}.'
                     )
         else:
-            st.success("Sức chứa đủ cho cả ba mức mục tiêu.")
+            ui_alert("success", "Sức chứa đủ cho cả ba mức mục tiêu.")
 
         st.markdown("### Chọn mức mục tiêu khả thi")
         target_cards = [
@@ -2717,11 +2928,12 @@ elif st.session_state.step == "2_feasibility":
                     now=now,
                 )
                 if isinstance(planned_schedule, dict) and planned_schedule.get("error"):
-                    st.error(planned_schedule["error"])
+                    ui_alert("danger", planned_schedule["error"])
                     st.stop()
                 st.session_state.schedule = planned_schedule
                 st.session_state.plan_confirmed = True
                 st.session_state.early_review_task_id = None
+                st.session_state.step = "3_workspace"
                 if question_result.get("automatic_fallback"):
                     st.session_state.review_question_notice = (
                         "warning", "Đang dùng bộ câu hỏi tạo tự động."
@@ -2744,7 +2956,7 @@ elif st.session_state.step == "2_feasibility":
                 if task.get("task_type") == "review"
             )
             if review_count:
-                st.info(
+                ui_alert("info",
                     f"Kiến thức còn ít so với thời gian: {fmt_mono(review_count)} "
                     f"ngày cuối dành cho ôn tập."
                 )
@@ -2884,7 +3096,7 @@ elif st.session_state.step == "3_workspace":
                 expanded=False,
             ):
                 if past_dead_count:
-                    st.warning(
+                    ui_alert("warning",
                         f"Có {past_dead_count} đầu việc đã đóng băng; xem Bước 04 để tái lập lịch."
                     )
                 for past_date in past_dates:
@@ -2993,7 +3205,7 @@ elif st.session_state.step == "3_workspace":
                     continue
                 render_workspace_task(task)
         else:
-            st.info("Hôm nay không có đầu việc được lên lịch.")
+            ui_alert("info", "Hôm nay không có đầu việc được lên lịch.")
 
         if review_unlocked:
             next_review = next(
@@ -3087,7 +3299,7 @@ elif st.session_state.step == "3_workspace":
                 with st.chat_message(role):
                     if role == "assistant":
                         if message.get("refused"):
-                            st.warning(message.get("text", ""))
+                            ui_alert("warning", message.get("text", ""))
                         else:
                             st.text(message.get("text", ""))
                         mode_label = (
@@ -3131,7 +3343,7 @@ elif st.session_state.step == "3_workspace":
             ask = st.form_submit_button("Hỏi gợi ý", type="primary", use_container_width=True)
         if ask:
             if frozen:
-                st.warning("Lộ trình đang đóng băng; trợ lý tạm thời không khả dụng.")
+                ui_alert("warning", "Lộ trình đang đóng băng; trợ lý tạm thời không khả dụng.")
             elif question.strip():
                 submit_assistant_question(question)
                 st.rerun()
@@ -3174,7 +3386,7 @@ elif st.session_state.step == "4_discipline":
                         )
                 st.caption("Nhiệm vụ đã đóng băng, hãy tái lập lịch thích ứng.")
             elif not st.session_state.schedule:
-                st.info("Chưa có đầu việc cần nghiệm thu. Hãy hoàn tất Bước 1 và Bước 2 trước.")
+                ui_alert("info", "Chưa có đầu việc cần nghiệm thu. Hãy hoàn tất Bước 1 và Bước 2 trước.")
             elif not any(
                 scheduled_date_for_task(task, today) <= today
                 or (
@@ -3183,7 +3395,7 @@ elif st.session_state.step == "4_discipline":
                 )
                 for task in st.session_state.schedule
             ):
-                st.info("Chưa có đầu việc đến ngày học hoặc nghiệm thu.")
+                ui_alert("info", "Chưa có đầu việc đến ngày học hoặc nghiệm thu.")
             else:
                 tasks = checkout_eligible_tasks(
                     st.session_state.schedule,
@@ -3270,7 +3482,7 @@ elif st.session_state.step == "4_discipline":
 
                 branch = st.session_state.study_branch
                 if already_checked_out:
-                    st.success("Đã hoàn thành và nghiệm thu.")
+                    ui_alert("success", "Đã hoàn thành và nghiệm thu.")
                     if is_review_task:
                         _render_review_task(task_today, True, is_dead)
                     if task_today.get("checkout_success_message"):
@@ -3355,7 +3567,7 @@ elif st.session_state.step == "4_discipline":
                                 _mark_task_checked_out(task_today, section, quiz_id)
                                 st.rerun()
                             else:
-                                st.error(
+                                ui_alert("danger",
                                     f"Câu trả lời chưa chính xác, hãy xem lại "
                                     f"{task_today.get('pages', 'phần này')} rồi thử lại."
                                 )
@@ -3381,7 +3593,7 @@ elif st.session_state.step == "4_discipline":
                                         "result": None,
                                     })
                                 else:
-                                    st.warning("Chưa thể tạo câu hỏi nghiệm thu. Vui lòng thử lại sau.")
+                                    ui_alert("warning", "Chưa thể tạo câu hỏi nghiệm thu. Vui lòng thử lại sau.")
                                 persist_current_user_state()
                                 st.rerun()
                         else:
@@ -3408,7 +3620,7 @@ elif st.session_state.step == "4_discipline":
                                     student_answer=student_answer,
                                 )
                                 if result.get("error"):
-                                    st.warning("Chưa thể chấm câu trả lời lúc này. Vui lòng thử lại.")
+                                    ui_alert("warning", "Chưa thể chấm câu trả lời lúc này. Vui lòng thử lại.")
                                 elif result.get("passed"):
                                     _mark_task_checked_out(task_today, section)
                                     st.rerun()
@@ -3430,7 +3642,7 @@ elif st.session_state.step == "4_discipline":
                                     unsafe_allow_html=True,
                                 )
                 else:
-                    st.info("Nhánh B bắt buộc hoàn thành Verbal Check để nghiệm thu đầu việc.")
+                    ui_alert("info", "Nhánh B bắt buộc hoàn thành Verbal Check để nghiệm thu đầu việc.")
 
                 if not is_review_task:
                     st.divider()
@@ -3481,7 +3693,7 @@ elif st.session_state.step == "4_discipline":
 
                     notice = st.session_state.pop("verbal_check_notice", None)
                     if notice:
-                        st.warning(notice[1])
+                        ui_alert("warning", notice[1])
                     if verbal_state.get("question"):
                         st.markdown(
                             f'<div class="asf-verbal-question"><strong>{html.escape(str(verbal_state["question"]))}</strong>'
@@ -3560,7 +3772,7 @@ elif st.session_state.step == "4_discipline":
         with st.container(border=True):
             st.markdown("#### 2. Chuỗi kỷ luật theo ngày")
             if has_dead_tasks or st.session_state.simulated_overdue:
-                st.error("Kế hoạch học tập bị dừng.")
+                ui_alert("danger", "Kế hoạch học tập bị dừng.")
             elif st.session_state.schedule:
                 for day_state in study_days_status(
                     st.session_state.schedule,
@@ -3575,7 +3787,7 @@ elif st.session_state.step == "4_discipline":
                         unsafe_allow_html=True,
                     )
             else:
-                st.info("Chưa có kế hoạch học tập.")
+                ui_alert("info", "Chưa có kế hoạch học tập.")
 
         if is_admin:
             with st.expander("Trạng thái dữ liệu hệ thống (JSON)", expanded=False):

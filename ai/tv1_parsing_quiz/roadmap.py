@@ -130,6 +130,46 @@ def _normalize_quiz(raw, section_id, index):
     }
 
 
+def _fallback_diagnostic_quizzes(sections):
+    """Create document-grounded MCQs when the map exists but quiz generation fails."""
+    points = [
+        str(point).strip()
+        for section in sections
+        for point in section.get("key_points", [])
+        if str(point).strip()
+    ]
+    questions = []
+    for index, section in enumerate(sections, start=1):
+        section_points = [
+            str(point).strip()
+            for point in section.get("key_points", [])
+            if str(point).strip()
+        ]
+        if not section_points:
+            continue
+        correct = section_points[0]
+        distractors = [
+            point for point in points
+            if point != correct and point not in section_points
+        ][:3]
+        while len(distractors) < 2:
+            distractors.append("Nội dung này không thuộc phần đang kiểm tra.")
+        options = {"A": correct, "B": distractors[0], "C": distractors[1]}
+        questions.append({
+            "id": f"{section['id']}_Q{index:02d}",
+            "section_id": section["id"],
+            "question": (
+                f"Ý nào phản ánh đúng trọng tâm của phần "
+                f"“{section['title']}”?"
+            ),
+            "options": options,
+            "correct_answer": "A",
+            "explanation": "Đáp án được lấy từ ý chính đã trích xuất trong tài liệu.",
+            "source_kind": "automatic",
+        })
+    return questions
+
+
 def build_roadmap(document, provider=None):
     selected_provider = provider if provider is not None else provider_for("ai1")
     pages = document.get("pages") or [{"page": 1, "text": document.get("text", "")}]
@@ -212,6 +252,14 @@ def build_roadmap(document, provider=None):
             if target is None and index <= len(sections):
                 target = sections[index - 1]
                 quiz["section_id"] = target["id"]
+            if target is not None:
+                target["quiz"].append(quiz)
+    if not any(section["quiz"] for section in sections):
+        for quiz in _fallback_diagnostic_quizzes(sections):
+            target = next(
+                (section for section in sections if section["id"] == quiz["section_id"]),
+                None,
+            )
             if target is not None:
                 target["quiz"].append(quiz)
     return _roadmap_result(document, sections, "llm")

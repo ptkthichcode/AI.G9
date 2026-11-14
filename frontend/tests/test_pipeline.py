@@ -104,6 +104,37 @@ def test_empty_llm_roadmap_uses_three_way_page_fallback(monkeypatch):
     assert all(not section["quiz"] for section in result["sections"])
 
 
+def test_roadmap_adds_grounded_fallback_quiz_when_quiz_llm_is_empty(monkeypatch):
+    monkeypatch.setattr(
+        roadmap,
+        "generate_knowledge_map",
+        lambda *args, **kwargs: {
+            "sections": [{
+                "id": "SEC_01",
+                "title": "Khái niệm",
+                "pages": "1",
+                "difficulty": "EASY",
+                "minutes": 10,
+                "key_points": ["Máy học học mẫu từ dữ liệu."],
+            }]
+        },
+    )
+    monkeypatch.setattr(
+        roadmap,
+        "generate_diagnostic_quiz",
+        lambda *args, **kwargs: {"quiz": []},
+    )
+
+    result = roadmap.build_roadmap(
+        roadmap.document_from_text("notes.txt", "Máy học học mẫu từ dữ liệu.")
+    )
+
+    quiz = result["sections"][0]["quiz"][0]
+    assert quiz["source_kind"] == "automatic"
+    assert quiz["correct_answer"] == "A"
+    assert quiz["options"]["A"] == "Máy học học mẫu từ dữ liệu."
+
+
 def test_draft_plan_maps_completed_requirements_without_fake_rows(monkeypatch):
     monkeypatch.setattr(
         roadmap,

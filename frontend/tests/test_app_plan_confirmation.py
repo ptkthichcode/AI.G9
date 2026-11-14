@@ -114,7 +114,7 @@ def test_all_steps_and_themes_render_before_future_start_date(
             if step in {"3_workspace", "4_discipline"}:
                 assert any(
                     "Kế hoạch bắt đầu từ ngày" in element.value
-                    for element in app.info
+                    for element in app.markdown
                 )
                 assert not any(
                     button.label in {"Chấm công", "Xác nhận nghiệm thu"}
@@ -132,6 +132,35 @@ def test_unconfirmed_goal_shows_three_selectable_cards(monkeypatch, tmp_path):
     rendered = "\n".join(element.value for element in app.markdown)
     assert len(re.findall(r'<div class="asf-tier-card(?:\s|")', rendered)) == 3
     assert "Xác nhận mục tiêu" in [button.label for button in app.button]
+
+
+def test_stale_saved_date_widgets_are_clamped_to_today(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth_db, "DB_PATH", str(tmp_path / "stale-date.db"))
+    now = datetime.datetime.now().replace(second=0, microsecond=0)
+    deadline = now + datetime.timedelta(days=2)
+
+    app = _app_test(
+        "1_input",
+        deadline,
+        [],
+        False,
+        start_date=now.date() - datetime.timedelta(days=1),
+    )
+
+    assert not app.exception, app.exception
+
+
+def test_confirming_goal_locks_plan_and_opens_workspace(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth_db, "DB_PATH", str(tmp_path / "confirm-goal.db"))
+    deadline = datetime.datetime.now() + datetime.timedelta(days=4)
+
+    app = _app_test("2_feasibility", deadline, [], False)
+    app.button(key="confirm_study_goal").click().run()
+
+    assert not app.exception
+    assert app.session_state.plan_confirmed is True
+    assert app.session_state.step == "3_workspace"
+    assert app.session_state.schedule
 
 
 def test_confirmed_goal_is_locked_and_table_includes_review_days(

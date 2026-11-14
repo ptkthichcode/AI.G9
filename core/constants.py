@@ -1,6 +1,6 @@
 """Canonical values shared by the AI, backend, and frontend layers."""
 
-ASSISTANT_MAX_WORDS = 80
+ASSISTANT_MAX_WORDS = 500
 POMODORO_MINUTES = 25
 PASS_SCORE = 6
 OVERDUE_GRACE_HOURS = 24
