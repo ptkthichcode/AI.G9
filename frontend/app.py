@@ -18,6 +18,7 @@ if PROJECT_ROOT not in sys.path:
 
 from core.constants import (
     ASSISTANT_MAX_WORDS,
+    MAX_DAILY_MINUTES_ALL_PLANS,
     OVERDUE_GRACE_HOURS,
     POMODORO_MINUTES,
 )
@@ -41,21 +42,35 @@ from frontend.auth_db import (
     get_all_users_for_admin, delete_user_by_admin, reset_all_test_data_by_admin
 )
 from core.adapters import difficulty_to_display, normalize_quiz
-from frontend import gateway
+from frontend import gateway, auth_db as auth_db_module
 from frontend.feasibility_logic import (
     calculate_feasibility,
     normalize_selected_tier,
     tier_key_for_selection,
 )
 from core.feasibility import validate_plan_dates
+from core.plans import (
+    can_add_plan,
+    create_plan,
+    daily_load,
+    delete_plan,
+    get_active_plan,
+    list_plans,
+    max_quota_for,
+    plan_status,
+    rename_plan,
+    set_active_plan,
+)
 from frontend.schedule_logic import (
     active_task,
     build_schedule,
     build_plan_schedule,
     credit_minutes,
+    finish_timer_session,
     is_current_schedule,
     schedule_day_counts,
     scheduled_date_for_task,
+    timer_controls,
 )
 from frontend.checkout_logic import (
     apply_overdue,
@@ -456,6 +471,28 @@ div[data-testid="stButton"] > button[kind="primary"] {
 }
 .st-key-account_popover button :is(span, div, p) {
     background: transparent !important; color: inherit !important;
+}
+.st-key-account_popover [data-testid="stVerticalBlock"] {
+    min-width: min(360px, calc(100vw - 32px));
+}
+.st-key-account_popover .st-key-plan_card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px;
+    margin: 6px 0;
+}
+.st-key-account_popover .st-key-plan_card [data-testid="stCaptionContainer"] {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+.st-key-account_popover .st-key-plan_card [data-testid="stButton"] button {
+    min-height: 34px;
+    border-radius: 8px !important;
+}
+.st-key-account_popover .st-key-plan_card [data-testid="stButton"]:last-child {
+    border-left: 1px solid var(--border);
+    padding-left: 6px;
 }
 .asf-plan-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
 .asf-plan-table { width: 100%; border-collapse: collapse; background: var(--surface); color: var(--text); }
@@ -1037,9 +1074,12 @@ def _default_timer_state():
         "mode": "pomodoro",
         "status": "idle",
         "total_seconds": POMODORO_MINUTES * 60,
+        "pomodoro_seconds": POMODORO_MINUTES * 60,
+        "daily_budget_seconds": 90 * 60,
         "end_ts": None,
         "remaining_seconds": POMODORO_MINUTES * 60,
         "credited_seconds": 0,
+        "free_study_minutes": 0,
     }
 
 
@@ -1152,6 +1192,7 @@ def _initialize_authenticated_user(user):
     st.session_state.current_user = user
     user_data = load_user_data(user["id"])
     if user_data:
+        st.session_state.active_plan_id = user_data.get("plan_id")
         for key in (
             "streak_days", "streak_lit", "target_tier", "deadline_date",
             "start_date", "daily_time_budget", "sections", "schedule",
@@ -1169,6 +1210,7 @@ def _initialize_authenticated_user(user):
         st.session_state.plan_confirmed = bool(user_data.get("plan_confirmed", False))
         st.session_state.timer_state = _normalized_timer_state(user_data.get("timer_state", {}))
     else:
+        st.session_state.active_plan_id = None
         st.session_state.streak_days = 0
         st.session_state.streak_lit = False
         st.session_state.target_tier = "tier_2"
@@ -1212,6 +1254,40 @@ def _initialize_authenticated_user(user):
     st.session_state.assignment_text_input = st.session_state.assignment_text
 
 
+def _clear_plan_widget_state(plan_id):
+    """Clear transient widget values before loading another plan."""
+    prefixes = (
+        "review_answer_", "review_submit_", "review_retry_", "credit_10_",
+        "checkout_task_", "checkout_answer_", "checkout_confirm_",
+        "checkout_free_", "verbal_", "roadmap_quiz_", "deduct_section_",
+        "assistant_", "chat_", "study_uploaded_file", "document_title_input",
+        "document_text_input", "assignment_text_input", "draft_text_input",
+        "start_date_ui", "deadline_date_ui", "deadline_time_ui",
+        "budget_minutes_ui", "study_branch_selector", "study_status_selector",
+        "timer_", "hourglass_", "tier_select_", "confirm_study_goal",
+    )
+    for key in list(st.session_state.keys()):
+        if any(str(key).startswith(prefix) for prefix in prefixes):
+            st.session_state.pop(key, None)
+    if plan_id is not None:
+        st.session_state.pop(f"p{plan_id}_assistant_messages", None)
+
+
+def switch_plan(plan_id):
+    """Persist the current plan, activate one plan, clear stale widgets and load it."""
+    current_user = st.session_state.current_user
+    if not current_user:
+        return
+    old_plan_id = st.session_state.get("active_plan_id")
+    if old_plan_id == plan_id:
+        return
+    persist_current_user_state()
+    set_active_plan(current_user, plan_id, db_path=auth_db_module.DB_PATH)
+    _clear_plan_widget_state(old_plan_id)
+    _initialize_authenticated_user(current_user)
+    st.session_state.plan_switch_notice = "Đã chuyển kế hoạch."
+
+
 nav_options = [
     ("1_input", "01. Roadmap & Khấu trừ"),
     ("2_feasibility", "02. Cổng kiểm tra tải & mục tiêu"),
@@ -1243,6 +1319,118 @@ def render_app_header():
                 if current_user:
                     st.markdown(f"**{html.escape(current_user['full_name'])}**")
                     st.caption(f"@{html.escape(current_user['username'])}")
+                    user_plans = list_plans(current_user, db_path=auth_db_module.DB_PATH)
+                    pending = st.session_state.get("plan_delete_pending", {})
+                    now = time.time()
+                    pending = {
+                        str(plan_id): stamp for plan_id, stamp in pending.items()
+                        if now - stamp <= 10
+                    }
+                    st.session_state.plan_delete_pending = pending
+                    st.markdown("**Kế hoạch học tập**")
+                    for plan in user_plans:
+                        plan_id = plan["id"]
+                        status = plan_status(
+                            {
+                                **plan,
+                                "start_date": plan.get("start_date"),
+                                "schedule": json.loads(plan.get("schedule_json") or "[]"),
+                            },
+                            current_study_date(),
+                        )
+                        card = st.container(key=f"plan_card_{plan_id}")
+                        with card:
+                            plan_cols = st.columns([4, 0.8])
+                            with plan_cols[0]:
+                                marker = " · Đang dùng" if plan_id == st.session_state.get("active_plan_id") else ""
+                                if st.button(
+                                    f"{plan['name']}{marker}",
+                                    key=f"plan_switch_{plan_id}",
+                                    use_container_width=True,
+                                    help=f"Trạng thái: {status}",
+                                ):
+                                    switch_plan(plan_id)
+                                    st.rerun()
+                                st.caption(status)
+                            with plan_cols[1]:
+                                if str(plan_id) in pending:
+                                    if st.button(
+                                        "Xác nhận xóa?",
+                                        key=f"plan_delete_confirm_{plan_id}",
+                                        use_container_width=True,
+                                    ):
+                                        delete_plan(
+                                            current_user,
+                                            plan_id,
+                                            db_path=auth_db_module.DB_PATH,
+                                        )
+                                        st.session_state.plan_delete_pending.pop(str(plan_id), None)
+                                        _initialize_authenticated_user(current_user)
+                                        st.rerun()
+                                elif st.button(
+                                    "",
+                                    key=f"plan_delete_{plan_id}",
+                                    icon=":material/delete:",
+                                    help="Xóa kế hoạch",
+                                    use_container_width=True,
+                                ):
+                                    st.session_state.plan_delete_pending[str(plan_id)] = time.time()
+                                    st.rerun()
+                    if st.button(
+                        "",
+                        key="plan_add",
+                        icon=":material/add:",
+                        help="Thêm kế hoạch",
+                        disabled=not can_add_plan(
+                            current_user["id"],
+                            current_study_date(),
+                            db_path=auth_db_module.DB_PATH,
+                        )[0],
+                        use_container_width=True,
+                    ):
+                        st.session_state.plan_add_open = True
+                    can_add, add_message = can_add_plan(
+                        current_user["id"],
+                        current_study_date(),
+                        db_path=auth_db_module.DB_PATH,
+                    )
+                    if not can_add:
+                        st.caption(add_message)
+                    if st.session_state.get("plan_add_open"):
+                        default_name = f"Kế hoạch {len(user_plans) + 1}"
+                        new_plan_quota = max_quota_for(
+                            user_plans,
+                            current_study_date(),
+                            current_study_date() + datetime.timedelta(days=3),
+                        )
+                        st.text_input(
+                            "Tên kế hoạch mới",
+                            value=default_name,
+                            max_chars=40,
+                            key="plan_new_name",
+                        )
+                        if st.button("Tạo", key="plan_create", use_container_width=True):
+                            try:
+                                new_plan = create_plan(
+                                    current_user,
+                                    st.session_state.plan_new_name,
+                                    db_path=auth_db_module.DB_PATH,
+                                    daily_time_budget=(
+                                        min(90, new_plan_quota) // 15 * 15
+                                    ) / 60,
+                                    start_date=current_study_date(),
+                                )
+                                set_active_plan(
+                                    current_user,
+                                    new_plan["id"],
+                                    db_path=auth_db_module.DB_PATH,
+                                )
+                                st.session_state.plan_add_open = False
+                                _initialize_authenticated_user(current_user)
+                                st.rerun()
+                            except ValueError as error:
+                                ui_alert("danger", str(error))
+                    st.markdown("---")
                     if current_user.get("role") == "admin" and st.button(
                         "Cổng quản trị", key="account_admin_portal", use_container_width=True
                     ):
@@ -1260,6 +1448,15 @@ def render_app_header():
                     ui_alert("info", "Đăng nhập để tiếp tục học tập.")
 
     if current_user:
+        active_plan = get_active_plan(
+            current_user,
+            db_path=auth_db_module.DB_PATH,
+        )
+        if active_plan:
+            st.markdown(
+                f'<div class="asf-caption">Kế hoạch: <strong>{html.escape(active_plan["name"])}</strong></div>',
+                unsafe_allow_html=True,
+            )
         nav_icons = {
             "1_input": ":material/layers:",
             "2_feasibility": ":material/shield:",
@@ -1587,6 +1784,17 @@ def _mark_task_checked_out(task, section, quiz_id=None):
             if streak[0] == 1
             else f"Chuỗi kỷ luật: {streak[0]} ngày liên tiếp"
         )
+    timer = st.session_state.timer_state
+    if timer.get("status") in {"running", "paused", "finished"}:
+        if timer.get("status") == "running":
+            timer["remaining_seconds"] = _timer_remaining_seconds(timer)
+        timer["daily_budget_seconds"] = int(st.session_state.daily_time_budget_minutes) * 60
+        timer["pomodoro_seconds"] = POMODORO_MINUTES * 60
+        finish_timer_session(timer, st.session_state.schedule, "checkout")
+        st.session_state.timer_mode_selector = (
+            "Theo quỹ ngày" if timer["mode"] == "daily_budget" else "Pomodoro"
+        )
+        st.session_state.timer_notice = "Đã nghiệm thu, đồng hồ đã đặt lại."
     persist_current_user_state()
 
 
@@ -1761,8 +1969,7 @@ def _format_timer(seconds, show_hours):
     return f"{minutes:02d}:{seconds:02d}"
 
 
-@st.fragment(run_every=1)
-def render_hourglass_timer():
+def _render_hourglass_timer_body():
     timer = st.session_state.timer_state
     app_now = current_study_datetime(
         day_offset=st.session_state.today_offset_days
@@ -1789,7 +1996,9 @@ def render_hourglass_timer():
     frozen = st.session_state.simulated_overdue or any(
         task.get("status") == "dead" for task in st.session_state.schedule
     )
-    locked = timer["status"] in {"running", "paused"}
+    controls = timer_controls(timer, st.session_state.schedule, frozen)
+    timer["pomodoro_seconds"] = POMODORO_MINUTES * 60
+    timer["daily_budget_seconds"] = daily_minutes * 60
     mode_options = [
         "Pomodoro",
         "Theo quỹ ngày",
@@ -1826,12 +2035,11 @@ def render_hourglass_timer():
                 mode_options,
                 horizontal=True,
                 key="timer_mode_selector",
-                disabled=locked or frozen or no_work or plan_state["status"] == "NOT_STARTED",
+                disabled=timer["status"] in {"running", "paused"} or plan_state["status"] == "NOT_STARTED",
                 label_visibility="collapsed",
             )
             st.markdown(
-                f'<div class="asf-caption">{fmt_mono(f"Pomodoro {POMODORO_MINUTES} phút")} · '
-                f'{fmt_mono(f"Quỹ ngày {daily_minutes} phút")}</div>',
+                f'<div class="asf-caption">{fmt_mono(f"Pomodoro {POMODORO_MINUTES} phút") if timer["mode"] == "pomodoro" else fmt_mono(f"Quỹ ngày {daily_minutes} phút")}</div>',
                 unsafe_allow_html=True,
             )
             selected_timer_mode = "daily_budget" if selected_mode == mode_options[1] else "pomodoro"
@@ -1875,7 +2083,7 @@ def render_hourglass_timer():
             )
             st.markdown(f'<div class="asf-hero-hourglass">{hourglass}</div>', unsafe_allow_html=True)
 
-        if no_work:
+        if no_work and timer["status"] == "idle":
             ui_alert("info", "Đã đủ thời lượng, hãy nghiệm thu.")
         elif timer["status"] == "finished":
             ui_alert("success", "Đã hoàn thành phiên tập trung.")
@@ -1884,14 +2092,15 @@ def render_hourglass_timer():
 
         action_cols = st.columns([1, 0.16])
         with action_cols[0]:
-            if timer["mode"] == "daily_budget" and timer["status"] == "running":
+            if timer["status"] == "running":
                 action_label = "Tạm dừng"
-            elif timer["mode"] == "daily_budget" and timer["status"] == "paused":
+            elif timer["status"] == "paused":
                 action_label = "Tiếp tục"
             else:
                 action_label = "Lật đồng hồ cát"
-            action_disabled = plan_state["status"] == "NOT_STARTED" or frozen or no_work or (
-                timer["mode"] == "pomodoro" and timer["status"] == "running"
+            action_disabled = (
+                plan_state["status"] == "NOT_STARTED"
+                or (timer["status"] == "idle" and not controls["can_start"])
             )
             if st.button(
                 action_label,
@@ -1926,7 +2135,10 @@ def render_hourglass_timer():
                 help="Đặt lại đồng hồ",
                 icon=":material/refresh:",
                 use_container_width=True,
-                disabled=plan_state["status"] == "NOT_STARTED" or frozen or no_work,
+                disabled=(
+                    plan_state["status"] == "NOT_STARTED"
+                    and timer["status"] not in {"running", "paused", "finished"}
+                ),
                 key="hourglass_reset",
             ):
                 timer.update({
@@ -1942,6 +2154,20 @@ def render_hourglass_timer():
                 })
                 persist_current_user_state()
                 st.rerun()
+        st.markdown(
+            f'<div class="asf-caption mono">Học tự do hôm nay: '
+            f'{fmt_mono(st.session_state.timer_state.get("free_study_minutes", 0))} phút</div>',
+            unsafe_allow_html=True,
+        )
+        if st.session_state.pop("timer_notice", None):
+            st.caption("Đã nghiệm thu, đồng hồ đã đặt lại.")
+
+
+def render_hourglass_timer():
+    """Render the timer, ticking only while a session is actively running."""
+    if st.session_state.timer_state.get("status") == "running":
+        return st.fragment(run_every=1)(_render_hourglass_timer_body)()
+    return _render_hourglass_timer_body()
 
 
 is_admin = st.session_state.current_user.get("role") == "admin"
@@ -2355,6 +2581,11 @@ if st.session_state.step == "admin_portal" and is_admin:
                 st.write(f"Trạng thái: **{status_text}**")
             with cu3:
                 st.write(f"Mục tiêu: `{u_tier}`")
+                plan_budget_minutes = float(u.get("plan_daily_budget_hours") or 0) * 60
+                st.caption(
+                    f"Kế hoạch: {fmt_mono(u.get('plan_count') or 0)} · "
+                    f"Quỹ: {fmt_mono(f'{plan_budget_minutes:.0f}')} phút/ngày"
+                )
             with cu4:
                 if u["username"] != "admin":
                     if st.button("Xóa tài khoản", key=f"del_u_{u['id']}", use_container_width=True):
@@ -2599,15 +2830,61 @@ elif st.session_state.step == "1_input":
                     f'{fmt_mono(f"{hours_left:.1f} giờ")}</div>',
                     unsafe_allow_html=True,
                 )
-            selected_budget_minutes = st.slider(
-                "Quỹ thời gian rảnh mỗi ngày (15 – 180 phút)",
-                min_value=15,
-                max_value=180,
-                step=15,
-                format="%d phút",
-                key="budget_minutes_ui",
+            plan_records = list_plans(
+                st.session_state.current_user,
+                db_path=auth_db_module.DB_PATH,
             )
-            st.markdown(fmt_mono(f"{selected_budget_minutes} phút/ngày"), unsafe_allow_html=True)
+            active_plan_id = st.session_state.get("active_plan_id")
+            quota_max = max_quota_for(
+                plan_records,
+                selected_start_date,
+                selected_deadline_date,
+                exclude_plan_id=active_plan_id,
+            )
+            quota_validation_error = None
+            today_used = daily_load(
+                plan_records,
+                plan_state["today"],
+                exclude_plan_id=active_plan_id,
+            )
+            st.markdown(
+                f'<div class="asf-caption mono">Hôm nay đã dùng '
+                f'{fmt_mono(f"{today_used}/{MAX_DAILY_MINUTES_ALL_PLANS}")} phút '
+                f'cho mọi kế hoạch</div>',
+                unsafe_allow_html=True,
+            )
+            if quota_max < 15:
+                selected_budget_minutes = 0
+                quota_validation_error = (
+                    "Khoảng ngày đã chọn không còn đủ quỹ tối thiểu 15 phút."
+                )
+                ui_alert(
+                    "danger",
+                    "Không còn đủ quỹ tối thiểu 15 phút trong khoảng ngày đã chọn. "
+                    "Hãy đổi ngày, giảm quỹ của kế hoạch khác hoặc xóa kế hoạch.",
+                )
+            else:
+                budget_default = min(
+                    90,
+                    quota_max,
+                )
+                current_budget = int(st.session_state.get("budget_minutes_ui", budget_default))
+                if current_budget < 15 or current_budget > quota_max:
+                    st.session_state.budget_minutes_ui = max(
+                        15, min(quota_max // 15 * 15, budget_default)
+                    )
+                selected_budget_minutes = st.slider(
+                    "Quỹ thời gian rảnh mỗi ngày (15 – 180 phút)",
+                    min_value=15,
+                    max_value=quota_max,
+                    step=15,
+                    format="%d phút",
+                    key="budget_minutes_ui",
+                )
+                st.markdown(
+                    fmt_mono(f"{selected_budget_minutes} phút/ngày"),
+                    unsafe_allow_html=True,
+                )
 
             status_labels = ["Mới học (0%)", "Học tiếp", "Ôn lại lỗ hổng"]
             selected_status = st.segmented_control(
@@ -2765,7 +3042,7 @@ elif st.session_state.step == "1_input":
                     "Xác nhận roadmap & sang Bước 2: chọn mục tiêu",
                     type="primary",
                     use_container_width=True,
-                    disabled=bool(date_validation_error),
+                    disabled=bool(date_validation_error or quota_validation_error),
                 ):
                     st.session_state.step = "2_feasibility"
                     persist_current_user_state()
@@ -2775,7 +3052,7 @@ elif st.session_state.step == "1_input":
         st.session_state.daily_time_budget != selected_budget_minutes / 60
         or st.session_state.deadline_date != selected_deadline_date
         or st.session_state.deadline_time != selected_deadline_time
-    ) and not date_validation_error:
+    ) and not date_validation_error and not quota_validation_error:
         st.session_state.daily_time_budget = selected_budget_minutes / 60
         st.session_state.deadline_date = selected_deadline_date
         st.session_state.deadline_time = selected_deadline_time
@@ -2786,6 +3063,7 @@ elif st.session_state.step == "1_input":
     if (
         st.session_state.start_date != selected_start_date
         and not date_validation_error
+        and not quota_validation_error
     ):
         st.session_state.start_date = selected_start_date
         if st.session_state.plan_confirmed:
@@ -2936,7 +3214,6 @@ elif st.session_state.step == "2_feasibility":
                 st.session_state.schedule = planned_schedule
                 st.session_state.plan_confirmed = True
                 st.session_state.early_review_task_id = None
-                st.session_state.step = "3_workspace"
                 if question_result.get("automatic_fallback"):
                     st.session_state.review_question_notice = (
                         "warning", "Đang dùng bộ câu hỏi tạo tự động."
@@ -2951,6 +3228,14 @@ elif st.session_state.step == "2_feasibility":
                         "error",
                         "Không tạo được câu hỏi ôn tập từ nội dung tài liệu.",
                     )
+                try:
+                    persist_current_user_state()
+                except ValueError as error:
+                    st.session_state.plan_confirmed = False
+                    st.session_state.schedule = []
+                    ui_alert("danger", str(error))
+                    st.stop()
+                st.session_state.step = "3_workspace"
                 persist_current_user_state()
                 st.rerun()
         else:

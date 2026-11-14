@@ -177,6 +177,50 @@ def validate_plan_dates(start_date, deadline_at, now=None):
     )
 
 
+def check_plan_quota(plans, candidate, exclude_plan_id=None):
+    """Validate a candidate plan locally or through the stateless backend."""
+    from core.plans import max_quota_for, quota_error_for
+
+    excluded = exclude_plan_id or candidate.get("id")
+    if not _backend_url():
+        error = quota_error_for(
+            plans,
+            candidate["start_date"],
+            candidate["deadline"],
+            float(candidate["daily_time_budget"]) * 60,
+            exclude_plan_id=excluded,
+        )
+        return {
+            "allowed": not bool(error),
+            "error": error,
+            "max_quota": max_quota_for(
+                plans,
+                candidate["start_date"],
+                candidate["deadline"],
+                exclude_plan_id=excluded,
+            ),
+        }
+    payload_plans = []
+    for plan in plans or []:
+        item = dict(plan)
+        for field in ("start_date", "deadline"):
+            if hasattr(item.get(field), "isoformat"):
+                item[field] = item[field].isoformat()
+        payload_plans.append(item)
+    payload_candidate = dict(candidate)
+    for field in ("start_date", "deadline"):
+        if hasattr(payload_candidate.get(field), "isoformat"):
+            payload_candidate[field] = payload_candidate[field].isoformat()
+    return _post(
+        "/api/v1/plan/quota-check",
+        json_data={
+            "plans": payload_plans,
+            "candidate": payload_candidate,
+            "exclude_plan_id": exclude_plan_id,
+        },
+    )
+
+
 def build_plan_schedule(
     sections,
     target_tier,
@@ -233,6 +277,7 @@ __all__ = [
     "grade_review",
     "build_plan_schedule",
     "validate_plan_dates",
+    "check_plan_quota",
     "parse_document",
     "parse_text",
     "scan_draft",

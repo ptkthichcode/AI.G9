@@ -130,3 +130,7 @@ The local server smoke test is not a visual browser review. Manually inspect the
 - Deducted sections are excluded from required minutes and new-learning tasks, while remaining in the full-document review pool. Core scheduling appends up to `MAX_REVIEW_DAYS = 7` review days after all learning days; additional dates are marked free. Review quizzes target about 60% multiple choice and 40% fill-in-the-blank at estimates of 1 and 1.5 minutes per question. Question sets are stored with the plan, fill answers are graded locally, and quiz score does not gate completion.
 - Review generation and grading are available through both `frontend.gateway` transports and are described in `docs/api_contract.md`. The local fallback reuses saved diagnostic quizzes and masks terms in source sentences; no external LLM request was made during this verification.
 - Current follow-up checks: the full pytest suite, integration checker, Python compilation, eight AppTest step/theme smoke cases (including a plan with review days), and contrast audit all pass. The contrast audit reports zero measured failures in either theme.
+Multi-plan quota validation is implemented in `core/plans.py` and is shared by
+the local gateway and the stateless `POST /api/v1/plan/quota-check` endpoint.
+The 480-minute limit is evaluated for every overlapping calendar day; completed
+plans are excluded from load calculations.

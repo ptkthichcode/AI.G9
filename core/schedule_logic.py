@@ -682,6 +682,62 @@ def credit_minutes(schedule, minutes):
     return remaining
 
 
+def timer_controls(timer_state, tasks, frozen):
+    """Return timer button availability independently from UI or Streamlit state."""
+    status = str((timer_state or {}).get("status", "idle"))
+    active = status in {"running", "paused", "finished"}
+    return {
+        "can_start": status == "idle" and not frozen,
+        "can_pause": status == "running",
+        "can_reset": active,
+        "show_pause": status == "running",
+        "show_resume": status == "paused",
+        "show_start": status in {"idle", "finished"},
+    }
+
+
+def finish_timer_session(state, schedule, reason="checkout"):
+    """Credit elapsed whole minutes, then return an idle timer state."""
+    state = state if isinstance(state, dict) else {}
+    if state.get("status") not in {"running", "paused", "finished"}:
+        return state
+    total = max(0, int(float(state.get("total_seconds", 0) or 0)))
+    remaining = max(0, int(float(state.get("remaining_seconds", total) or 0)))
+    elapsed_minutes = max(0, (total - remaining) // 60)
+    credited_minutes = max(0, int(float(state.get("credited_seconds", 0) or 0)) // 60)
+    new_minutes = max(0, elapsed_minutes - credited_minutes)
+    overflow = credit_minutes(schedule, new_minutes)
+    state["free_study_minutes"] = max(
+        0, int(state.get("free_study_minutes", 0) or 0) + overflow
+    )
+    mode = state.get("mode") if state.get("mode") in {"pomodoro", "daily_budget"} else "pomodoro"
+    duration = (
+        state.get("daily_budget_seconds")
+        if mode == "daily_budget"
+        else state.get("pomodoro_seconds", 25 * 60)
+    )
+    duration = max(0, int(float(duration or 0)))
+    state.update({
+        "mode": mode,
+        "status": "idle",
+        "end_ts": None,
+        "remaining_seconds": duration,
+        "total_seconds": duration,
+        "credited_seconds": 0,
+    })
+    if not any(
+        isinstance(task, dict)
+        and task.get("task_type") != "free"
+        and task.get("status") not in {"done", "completed", "dead"}
+        and not task.get("checkout_verified")
+        for task in schedule or []
+    ):
+        state["mode"] = "pomodoro"
+        state["total_seconds"] = max(0, int(float(state.get("pomodoro_seconds", 25 * 60) or 0)))
+        state["remaining_seconds"] = state["total_seconds"]
+    return state
+
+
 def is_current_schedule(schedule):
     """Identify the new task schema to safely replace legacy schedule data."""
     required = {

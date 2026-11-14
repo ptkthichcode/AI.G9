@@ -8,10 +8,12 @@ from core.schedule_logic import (
     build_plan_schedule,
     build_review_days,
     credit_minutes,
+    finish_timer_session,
     is_current_schedule,
     scheduled_date_for_task,
     review_day_capacity,
     schedule_day_counts,
+    timer_controls,
 )
 from core.review import grade_fill_answer, grade_review_question, normalize_fill_answer
 
@@ -25,8 +27,10 @@ __all__ = [
     "review_day_capacity",
     "schedule_day_counts",
     "credit_minutes",
+    "finish_timer_session",
     "is_current_schedule",
     "scheduled_date_for_task",
+    "timer_controls",
     "grade_fill_answer",
     "grade_review_question",
     "normalize_fill_answer",

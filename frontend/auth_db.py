@@ -5,12 +5,14 @@ import os
 import datetime
 import secrets
 from core.schedule_logic import current_study_date
+from core import plans
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "app_data.db")
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 def hash_password(password: str) -> str:
@@ -19,6 +21,7 @@ def hash_password(password: str) -> str:
 
 def init_db():
     conn = get_connection()
+    conn.execute("BEGIN")
     cursor = conn.cursor()
     
     # Bảng người dùng (có thêm role: 'admin' hoặc 'student')
@@ -127,6 +130,8 @@ def init_db():
             "UPDATE user_learning_data SET start_date = ? WHERE user_id = ? AND start_date IS NULL",
             (scheduled_start.isoformat(), row["user_id"]),
         )
+
+    plans.ensure_schema(conn)
     
     # Tạo sẵn tài khoản ADMIN mặc định nếu chưa tồn tại
     cursor.execute("SELECT id FROM users WHERE username = 'admin'")
@@ -145,6 +150,7 @@ def init_db():
         INSERT INTO user_learning_data (user_id, streak_days, streak_lit, target_tier, start_date, deadline_date, daily_time_budget, sections_json, schedule_json, simulated_overdue, step)
         VALUES (?, 0, 0, 'tier_1', ?, ?, 2.0, '[]', '[]', 0, '1_input')
         """, (admin_id, current_study_date().isoformat(), deadline_str))
+        plans.ensure_schema(conn)
     
     conn.commit()
     conn.close()
@@ -172,6 +178,7 @@ def register_user(username: str, password: str, full_name: str, role: str = "stu
         INSERT INTO user_learning_data (user_id, streak_days, streak_lit, target_tier, start_date, deadline_date, daily_time_budget, sections_json, schedule_json, simulated_overdue, step)
         VALUES (?, 0, 0, 'tier_1', ?, ?, 2.0, '[]', '[]', 0, '1_input')
         """, (user_id, current_study_date().isoformat(), deadline_str))
+        plans.ensure_schema(conn)
         
         conn.commit()
         return True, "Đăng ký tài khoản thành công! Bạn có thể đăng nhập ngay bây giờ."
@@ -238,49 +245,14 @@ def revoke_auth_session(token: str):
 
 def load_user_data(user_id: int):
     conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM user_learning_data WHERE user_id = ?", (user_id,))
-    row = cursor.fetchone()
-    conn.close()
-    
-    if not row:
+    try:
+        plans.ensure_user_plan(user_id, connection=conn)
+        state = plans.load_plan_state(user_id, connection=conn)
+        if state is not None:
+            return state
         return None
-    
-    data = dict(row)
-    data["sections"] = json.loads(data["sections_json"])
-    data["schedule"] = json.loads(data["schedule_json"])
-    data["streak_lit"] = bool(data["streak_lit"])
-    data["simulated_overdue"] = bool(data["simulated_overdue"])
-    data["plan_confirmed"] = bool(data.get("plan_confirmed", False))
-    data.setdefault("deadline_time", "23:59")
-    data.setdefault("study_branch", "theory")
-    data.setdefault("study_status", "new")
-    data.setdefault("document_text", "")
-    data.setdefault("document_title", "")
-    data.setdefault("assignment_text", "")
-    data.setdefault("streak_last_credited_day", None)
-    try:
-        data["timer_state"] = json.loads(data.get("timer_state_json") or "{}")
-    except (TypeError, json.JSONDecodeError):
-        data["timer_state"] = {}
-    
-    try:
-        data["deadline_date"] = datetime.datetime.strptime(data["deadline_date"], "%Y-%m-%d").date()
-    except Exception:
-        data["deadline_date"] = current_study_date() + datetime.timedelta(days=3)
-    try:
-        data["start_date"] = datetime.date.fromisoformat(data.get("start_date") or "")
-    except (TypeError, ValueError):
-        data["start_date"] = next(
-            (
-                datetime.date.fromisoformat(str(task["scheduled_date"]))
-                for task in data["schedule"]
-                if isinstance(task, dict) and task.get("scheduled_date")
-            ),
-            current_study_date(),
-        )
-        
-    return data
+    finally:
+        conn.close()
 
 def save_user_data(user_id: int, streak_days: int, streak_lit: bool, target_tier: str, 
                    deadline_date: datetime.date, daily_time_budget: float, 
@@ -292,48 +264,29 @@ def save_user_data(user_id: int, streak_days: int, streak_lit: bool, target_tier
                    assignment_text: str = "", plan_confirmed: bool = False,
                    start_date: datetime.date = None):
     conn = get_connection()
-    cursor = conn.cursor()
-    
-    sections_json = json.dumps(sections, ensure_ascii=False)
-    schedule_json = json.dumps(schedule, ensure_ascii=False)
-    deadline_str = deadline_date.strftime("%Y-%m-%d")
-    start_date_str = (
-        start_date.strftime("%Y-%m-%d") if start_date is not None else None
-    )
-    deadline_time_str = deadline_time.strftime("%H:%M")
-    timer_state_json = json.dumps(timer_state or {}, ensure_ascii=False)
-    
-    cursor.execute("""
-    UPDATE user_learning_data
-    SET streak_days = ?,
-        streak_lit = ?,
-        target_tier = ?,
-        start_date = COALESCE(?, start_date),
-        deadline_date = ?,
-        deadline_time = ?,
-        daily_time_budget = ?,
-        sections_json = ?,
-        schedule_json = ?,
-        simulated_overdue = ?,
-        step = ?,
-        study_branch = ?,
-        study_status = ?,
-        document_text = ?,
-        timer_state_json = ?,
-        streak_last_credited_day = ?,
-        document_title = ?,
-        assignment_text = ?,
-        plan_confirmed = ?,
-        updated_at = CURRENT_TIMESTAMP
-    WHERE user_id = ?
-    """, (streak_days, 1 if streak_lit else 0, target_tier, start_date_str, deadline_str,
-          deadline_time_str, daily_time_budget, sections_json, schedule_json,
-          1 if simulated_overdue else 0, step, study_branch, study_status,
-          document_text, timer_state_json, streak_last_credited_day, document_title,
-          assignment_text, 1 if plan_confirmed else 0, user_id))
-    
-    conn.commit()
-    conn.close()
+    try:
+        state = {
+            "streak_days": streak_days, "streak_lit": streak_lit,
+            "target_tier": target_tier, "deadline_date": deadline_date,
+            "daily_time_budget": daily_time_budget, "sections": sections,
+            "schedule": schedule, "simulated_overdue": simulated_overdue,
+            "step": step, "deadline_time": deadline_time,
+            "study_branch": study_branch, "study_status": study_status,
+            "document_text": document_text, "timer_state": timer_state or {},
+            "streak_last_credited_day": streak_last_credited_day,
+            "document_title": document_title, "assignment_text": assignment_text,
+            "plan_confirmed": plan_confirmed, "start_date": start_date,
+        }
+        active = plans.get_active_plan(user_id, connection=conn)
+        if active is None:
+            plans.ensure_user_plan(user_id, connection=conn)
+            active = plans.get_active_plan(user_id, connection=conn)
+        if active is None:
+            return
+        plans.save_plan_state(active["id"], state, connection=conn)
+        conn.commit()
+    finally:
+        conn.close()
 
 # ------------------------------------------------------------------------------
 # CÁC HÀM DÀNH RIÊNG CHO QUẢN TRỊ VIÊN (ADMIN FUNCTIONS)
@@ -344,9 +297,12 @@ def get_all_users_for_admin():
     cursor = conn.cursor()
     cursor.execute("""
     SELECT u.id, u.username, u.full_name, u.role, u.created_at,
-           d.streak_days, d.streak_lit, d.target_tier, d.simulated_overdue, d.step
+           p.streak_days, p.streak_lit, p.target_tier, p.simulated_overdue, p.step,
+           (SELECT COUNT(*) FROM plans WHERE user_id = u.id) AS plan_count,
+           (SELECT COALESCE(SUM(daily_time_budget), 0) FROM plans WHERE user_id = u.id) AS plan_daily_budget_hours
     FROM users u
-    LEFT JOIN user_learning_data d ON u.id = d.user_id
+    LEFT JOIN active_plans ap ON u.id = ap.user_id
+    LEFT JOIN plans p ON p.id = ap.plan_id
     ORDER BY u.id DESC
     """)
     users = [dict(row) for row in cursor.fetchall()]
@@ -364,6 +320,8 @@ def delete_user_by_admin(user_id: int):
         conn.close()
         return False, "Không thể xóa tài khoản Quản trị viên gốc (admin)!"
     
+    cursor.execute("DELETE FROM plans WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM active_plans WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM user_learning_data WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM users WHERE id = ?", (user_id,))
     conn.commit()
@@ -375,6 +333,8 @@ def reset_all_test_data_by_admin():
     conn = get_connection()
     cursor = conn.cursor()
     # Giữ lại chỉ tài khoản admin
+    cursor.execute("DELETE FROM plans WHERE user_id IN (SELECT id FROM users WHERE username != 'admin');")
+    cursor.execute("DELETE FROM active_plans WHERE user_id IN (SELECT id FROM users WHERE username != 'admin');")
     cursor.execute("DELETE FROM user_learning_data WHERE user_id IN (SELECT id FROM users WHERE username != 'admin');")
     cursor.execute("DELETE FROM users WHERE username != 'admin';")
     conn.commit()

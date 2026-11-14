@@ -92,6 +92,20 @@ class PlanDateValidationRequest(BaseModel):
     deadline_at: datetime
     now: Optional[datetime] = None
 
+
+class PlanQuotaItem(BaseModel):
+    id: int
+    start_date: date
+    deadline: date
+    daily_time_budget: float
+    schedule: List[dict] = Field(default_factory=list)
+
+
+class PlanQuotaCheckRequest(BaseModel):
+    plans: List[PlanQuotaItem] = Field(default_factory=list)
+    candidate: PlanQuotaItem
+    exclude_plan_id: Optional[int] = None
+
 # MODELS CHO DATABASE (MONGODB)
 class Option(BaseModel):
     key: str          # Ví dụ: "A", "B", "C", "D"

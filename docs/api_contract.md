@@ -100,3 +100,8 @@ Returns `{"correct": true}` when the normalized answer matches an accepted varia
 These endpoints require a reachable MongoDB configured by `MONGO_URL` when called. Importing the API, calling `/`, schedule routes, parse, or assistant does not open a MongoDB connection. The standalone frontend persists its user state in SQLite.
 
 The legacy chat request uses `user_id`, `message`, and optional `session_id`, and returns `reply`; it is separate from `/api/v1/assistant/ask`, which accepts document sections and returns the structured AI2 lookup result.
+### POST `/api/v1/plan/quota-check`
+
+Kiểm tra quỹ phút theo từng ngày cho các kế hoạch của một tài khoản. Backend
+không lưu kế hoạch; client gửi danh sách kế hoạch hiện có và kế hoạch cần kiểm.
+Phản hồi gồm `allowed`, thông báo ngày vượt mức và `max_quota`.
