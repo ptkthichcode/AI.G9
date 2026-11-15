@@ -51,7 +51,6 @@ class Question(BaseModel):
     is_correct: Optional[bool] = None
 
 class QuizSessionCreate(BaseModel):
-    user_id: str
     topic: str
     total_questions: int = 5
 

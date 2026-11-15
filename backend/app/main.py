@@ -1,7 +1,8 @@
 from fastapi import FastAPI
 # Import các router từ thư mục routes
-from backend.app.routes import schedule, quiz
+from backend.app.routes import schedule, quiz, auth
 from backend.app.routes import chat
+from fastapi.middleware.cors import CORSMiddleware
 from backend.app.schemas import (
     DocumentSection, QuizItem, FeasibilityStatus,
     TaskItem, DailySchedule, ScheduleResponse
@@ -11,11 +12,19 @@ app = FastAPI(
     title="Hệ thống Lập lịch Thích ứng - Nhóm 9",
     description="Backend API hỗ trợ Adaptive Quiz và Lập lịch học tập"
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"], # Trong thực tế sẽ thay bằng domain của frontend
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Đăng ký các Router vào ứng dụng
 app.include_router(schedule.router, tags=["Schedule"])
 app.include_router(quiz.router, prefix="/quiz", tags=["Quiz & Database"])
 app.include_router(chat.router, prefix="/chat", tags=["Chat"])
+app.include_router(auth.router, prefix="/auth", tags=["Authentication"])
 
 @app.get("/")
 async def root():

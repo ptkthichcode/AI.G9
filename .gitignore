@@ -220,3 +220,6 @@ __marimo__/
 .streamlit/secrets.toml
 
 printf '\n.venv/\n__pycache__/\n.env\nnode_modules/\n*.pyc\n.DS_Store\n' >> .gitignore
+
+.env
+__pycache__/
