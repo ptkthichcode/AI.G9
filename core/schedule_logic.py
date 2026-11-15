@@ -493,56 +493,85 @@ def build_review_days(
         ),
     )
     section_ids = [str(section.get("id")) for section in difficult]
-    question_by_section = {}
-    for question in question_list:
-        question_by_section.setdefault(str(question.get("section_id", "")), []).append(question)
+    per_day_count = review_question_count(budget)
+    reserved_incorrect = (
+        {
+            str(question.get("id"))
+            for question in question_list
+            if str(question.get("id")) in incorrect_ids
+        }
+        if review_count > 1 else set()
+    )
+    selected_ids = set()
+
+    def select_balanced(pool, limit):
+        chosen = []
+        section_counts = {}
+        difficulty_counts = {}
+        while len(chosen) < limit:
+            candidates = []
+            for question in pool:
+                question_id = str(question.get("id") or "")
+                if question_id in selected_ids or question in chosen:
+                    continue
+                section_id = str(question.get("section_id") or "")
+                difficulty = str(
+                    question.get("difficulty")
+                    or sections_by_id.get(section_id, {}).get("difficulty")
+                    or "MEDIUM"
+                ).upper()
+                difficulty = {
+                    "DỄ": "EASY",
+                    "TRUNG BÌNH": "MEDIUM",
+                    "KHÓ": "HARD",
+                }.get(difficulty, difficulty)
+                candidates.append((
+                    section_counts.get(section_id, 0),
+                    difficulty_counts.get(difficulty, 0),
+                    question,
+                ))
+            if not candidates:
+                break
+            _, _, best_question = min(
+                candidates, key=lambda item: (item[0], item[1])
+            )
+            chosen.append(best_question)
+            section_id = str(best_question.get("section_id") or "")
+            difficulty = str(
+                best_question.get("difficulty")
+                or sections_by_id.get(section_id, {}).get("difficulty")
+                or "MEDIUM"
+            ).upper()
+            section_counts[section_id] = section_counts.get(section_id, 0) + 1
+            difficulty_counts[difficulty] = difficulty_counts.get(difficulty, 0) + 1
+        return chosen
 
     for offset in range(review_count):
         day = learning_days + offset + 1
-        per_day_count = review_question_count(budget)
-        if review_count == 1:
-            day_questions = question_list
-            topics = section_ids
-        elif offset == 0 and section_ids:
-            wrong_questions = [
+        if offset == 1 and reserved_incorrect:
+            day_questions = [
                 question for question in question_list
-                if str(question.get("id")) in incorrect_ids
-            ]
-            focus_id = (
-                str(wrong_questions[0].get("section_id"))
-                if wrong_questions else section_ids[0]
-            )
-            focused = question_by_section.get(focus_id, [])
-            remaining = [
-                question for question in question_list
-                if question not in focused
-            ]
-            day_questions = (wrong_questions + focused + remaining)[:per_day_count]
-            topics = [focus_id]
+                if str(question.get("id")) in reserved_incorrect
+                and str(question.get("id")) not in selected_ids
+            ][:per_day_count]
+            selected_ids.update(str(question.get("id") or "") for question in day_questions)
+            remaining = per_day_count - len(day_questions)
+            if remaining:
+                day_questions.extend(select_balanced(question_list, remaining))
         else:
-            start = (offset * per_day_count) % max(1, len(question_list))
-            rotated = question_list[start:] + question_list[:start]
-            wrong_questions = [
-                question for question in question_list
-                if str(question.get("id")) in incorrect_ids
-            ]
-            day_questions = []
-            seen_questions = set()
-            for question in [*wrong_questions, *rotated]:
-                question_id = str(question.get("id") or "")
-                if question_id not in seen_questions:
-                    day_questions.append(question)
-                    seen_questions.add(question_id)
-                if len(day_questions) >= per_day_count:
-                    break
-            topics = section_ids
-        if len(day_questions) < per_day_count and question_list:
-            missing = per_day_count - len(day_questions)
-            additional = [
-                question for question in question_list
-                if question not in day_questions
-            ]
-            day_questions.extend(additional[:missing])
+            pool = (
+                [
+                    question for question in question_list
+                    if str(question.get("id")) not in reserved_incorrect
+                ]
+                if offset == 0 else question_list
+            )
+            day_questions = select_balanced(pool, per_day_count)
+        selected_ids.update(str(question.get("id") or "") for question in day_questions)
+        topics = list(dict.fromkeys(
+            str(question.get("section_id") or "")
+            for question in day_questions
+        ))
         result.append({
             "id": f"review_day_{offset + 1:02d}",
             "section_id": "REVIEW",

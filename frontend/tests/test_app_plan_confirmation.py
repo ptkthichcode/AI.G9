@@ -8,7 +8,8 @@ from frontend import auth_db
 
 
 def _app_test(
-    step, deadline, schedule, plan_confirmed, dark_mode=False, start_date=None
+    step, deadline, schedule, plan_confirmed, dark_mode=False, start_date=None,
+    diagnostic=False,
 ):
     sections = [{
         "id": "SEC_01",
@@ -22,6 +23,14 @@ def _app_test(
         "quiz": {},
         "quizzes": [],
     }]
+    if diagnostic:
+        sections[0]["quiz"] = {
+            "question": "Học máy sử dụng gì?",
+            "options": {"A": "Dữ liệu", "B": "May mắn", "C": "Không gì cả"},
+            "correct_answer": "A",
+            "explanation": "Mô hình học từ dữ liệu.",
+        }
+        sections[0]["quizzes"] = [sections[0]["quiz"]]
     app = AppTest.from_file("../app.py", default_timeout=30)
     state = app.session_state
     start_date = start_date or deadline.date()
@@ -148,6 +157,25 @@ def test_stale_saved_date_widgets_are_clamped_to_today(monkeypatch, tmp_path):
     )
 
     assert not app.exception, app.exception
+
+
+def test_diagnostic_questions_render_in_one_submission_form(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(auth_db, "DB_PATH", str(tmp_path / "diagnostic-form.db"))
+    deadline = datetime.datetime.now() + datetime.timedelta(days=4)
+
+    app = _app_test(
+        "1_input", deadline, [], False, diagnostic=True
+    )
+
+    assert not app.exception, app.exception
+    assert [form.key for form in app.form] == ["diagnostic_test_form"]
+    assert "Nộp bài" in [button.label for button in app.form_submit_button]
+    assert not any(
+        button.label == "Kiểm tra đáp án & xác nhận kiến thức"
+        for button in app.button
+    )
 
 
 def test_confirming_goal_locks_plan_and_opens_workspace(monkeypatch, tmp_path):

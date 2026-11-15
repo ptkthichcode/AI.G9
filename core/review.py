@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+import math
 
 
 def normalize_fill_answer(value):
@@ -35,8 +36,16 @@ def grade_review_question(question, answer):
 
 
 def review_question_count(daily_budget_minutes):
-    """Fit approximately 60/40 MCQ/fill questions into one review budget."""
-    from core.constants import REVIEW_FILL_IN_BLANK_MINUTES, REVIEW_MCQ_MINUTES
+    """Return the fixed number of questions in one daily review."""
+    from core.constants import REVIEW_QUESTIONS_PER_DAY
 
-    cost = 0.6 * REVIEW_MCQ_MINUTES + 0.4 * REVIEW_FILL_IN_BLANK_MINUTES
-    return max(1, int(max(1, daily_budget_minutes) / cost))
+    return REVIEW_QUESTIONS_PER_DAY
+
+
+def review_pass_threshold(total):
+    """Return the minimum score required for a review set size."""
+    if total <= 0:
+        return 0
+    from core.constants import REVIEW_PASS_SCORE, REVIEW_QUESTIONS_PER_DAY
+
+    return math.ceil(total * REVIEW_PASS_SCORE / REVIEW_QUESTIONS_PER_DAY)

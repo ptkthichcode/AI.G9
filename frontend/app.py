@@ -23,6 +23,7 @@ from core.constants import (
     POMODORO_MINUTES,
 )
 from core.review import grade_review_question, review_question_count
+from core.review import review_pass_threshold
 from core.text import normalize_title_case
 from core.schedule_logic import (
     checkout_eligible_tasks,
@@ -43,6 +44,18 @@ from frontend.auth_db import (
 )
 from core.adapters import difficulty_to_display, normalize_quiz
 from frontend import gateway, auth_db as auth_db_module
+from frontend.diagnostic_logic import (
+    apply_diagnostic_result,
+    diagnostic_items,
+    grade_diagnostic,
+    is_diagnostic_locked,
+)
+from frontend.reader_logic import (
+    can_translate,
+    clamp_reader_index,
+    default_reader_index,
+    reader_label,
+)
 from frontend.feasibility_logic import (
     calculate_feasibility,
     normalize_selected_tier,
@@ -364,6 +377,20 @@ input[type="date"], input[type="time"], input[type="number"] {
 .asf-hero-lock { color: var(--warning); font-size: 14px; font-weight: 700; }
 .asf-hero-lock { line-height: 1.5; padding: 2px 0; overflow-wrap: anywhere; }
 .asf-hero-streak { display: inline-flex; margin-top: 12px; }
+.asf-discipline-header {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    gap: 16px; flex-wrap: wrap; margin-bottom: 18px;
+}
+.asf-discipline-title { color: var(--text-primary); font-size: 1.15rem; font-weight: 750; }
+.asf-discipline-subtitle { color: var(--text-muted); font-size: 13px; margin-top: 3px; }
+.asf-discipline-header .streak-pill-active,
+.asf-discipline-header .streak-pill-zero,
+.asf-discipline-header .streak-pill-dead { margin-top: 0; white-space: nowrap; }
+.asf-day-checkout-row {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border);
+}
+.asf-day-checkout-row:last-child { border-bottom: 0; }
 .asf-hero-timer-heading { color: var(--text-primary); font-weight: 700; font-size: 14px; }
 .asf-hero-timer-day { color: var(--text-muted); font-weight: 600; text-align: right; }
 .asf-hero-hourglass {
@@ -426,6 +453,10 @@ div[class*="st-key-hourglass_reset"] button {
     display: block; position: relative; max-width: 100%; margin: 0 0 8px;
     color: var(--danger); font-size: 10px; font-weight: 700;
     line-height: 1.4; text-align: right; overflow-wrap: anywhere;
+}
+.asf-reader-text {
+    white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text);
+    font-size: 14px; line-height: 1.7;
 }
 @media (max-width: 900px) { .asf-clock-time { font-size: 28px; } }
 .asf-feasibility-warning {
@@ -1257,11 +1288,13 @@ def _initialize_authenticated_user(user):
 def _clear_plan_widget_state(plan_id):
     """Clear transient widget values before loading another plan."""
     prefixes = (
-        "review_answer_", "review_submit_", "review_retry_", "credit_10_",
+        "review_answer_", "review_submit_", "review_form_", "review_redo_",
+        "diagnostic_", "credit_10_",
         "checkout_task_", "checkout_answer_", "checkout_confirm_",
-        "checkout_free_", "verbal_", "roadmap_quiz_", "deduct_section_",
+        "checkout_free_", "verbal_", "roadmap_quiz_",
         "assistant_", "chat_", "study_uploaded_file", "document_title_input",
         "document_text_input", "assignment_text_input", "draft_text_input",
+        "reader_",
         "start_date_ui", "deadline_date_ui", "deadline_time_ui",
         "budget_minutes_ui", "study_branch_selector", "study_status_selector",
         "timer_", "hourglass_", "tier_select_", "confirm_study_goal",
@@ -1467,7 +1500,7 @@ def render_app_header():
             "1_input": "1. Roadmap",
             "2_feasibility": "2. Mục tiêu",
             "3_workspace": "3. Làm việc",
-            "4_discipline": "4. Chuyển xám",
+            "4_discipline": "4. Nghiệm thu",
         }
         with st.container(key="app_navigation"):
             nav_cols = st.columns([1, 1, 1, 1, 1.35])
@@ -1497,7 +1530,9 @@ def render_app_header():
 
 # Khôi phục phiên từ cookie sau khi Streamlit tạo session mới do reload trang.
 if st.session_state.current_user is None:
-    remembered_token = cookie_controller.get(COOKIE_NAME)
+    remembered_token = st.session_state.get("remembered_session_token")
+    if not remembered_token:
+        remembered_token = cookie_controller.get(COOKIE_NAME)
     remembered_user = get_user_by_session(remembered_token)
     if remembered_user:
         st.session_state.remembered_session_token = remembered_token
@@ -1529,6 +1564,9 @@ if st.session_state.current_user is None:
                                 COOKIE_NAME,
                                 st.session_state.remembered_session_token,
                                 max_age=30 * 24 * 60 * 60,
+                                expires=datetime.datetime.now()
+                                + datetime.timedelta(days=30),
+                                same_site="lax",
                             )
                             ui_alert("success", f"Xác thực thành công: {res['full_name']}")
                             time.sleep(0.5)
@@ -1798,52 +1836,20 @@ def _mark_task_checked_out(task, section, quiz_id=None):
     persist_current_user_state()
 
 
-def _render_review_question(task, question, key, attempts_remaining=True):
-    st.progress(
-        min(
-            1.0,
-            (int(task.get("review_session", {}).get("index", 0)) + 1)
-            / max(1, len(task.get("review_questions") or [])),
-        )
-    )
-    st.markdown(f"**{html.escape(str(question.get('question') or ''))}**")
+def _render_review_question(task, question, key, question_index):
+    st.markdown(f"**Câu {question_index + 1}.** {html.escape(str(question.get('question') or ''))}")
     st.caption(f"Nguồn: {question.get('source') or 'Tài liệu'}")
     if question.get("type") == "fill_blank":
-        answer = st.text_input(
+        return st.text_input(
             "Nhập đáp án",
-            key=f"review_answer_{key}",
+            key=f"{key}_answer",
         )
-    else:
-        options = question.get("options") or []
-        answer = st.radio(
-            "Chọn một đáp án",
-            options=options,
-            index=None,
-            key=f"review_answer_{key}",
-        )
-    if st.button(
-        "Nộp câu trả lời",
-        key=f"review_submit_{key}",
-        type="primary",
-        disabled=not answer,
-        use_container_width=True,
-    ):
-        result = gateway.grade_review(question, answer)
-        if result.get("error"):
-            ui_alert("danger", f"Không thể chấm câu trả lời: {result['error']}")
-            return
-        correct = bool(result.get("correct"))
-        if not correct and attempts_remaining:
-            ui_alert("warning", "Câu trả lời chưa đúng. Bạn có thể thử lại một lần.")
-            session = task.setdefault("review_session", {})
-            question_id = str(question.get("id") or "")
-            attempts = session.setdefault("attempts", {})
-            attempts[question_id] = int(attempts.get(question_id, 0)) + 1
-            session["retry_token"] = int(session.get("retry_token", 0)) + 1
-            persist_current_user_state()
-            st.rerun()
-        return answer, correct
-    return None
+    return st.radio(
+        "Chọn một đáp án",
+        options=question.get("options") or [],
+        index=None,
+        key=f"{key}_answer",
+    )
 
 
 def _render_review_task(task, already_checked_out, is_dead):
@@ -1852,14 +1858,17 @@ def _render_review_task(task, already_checked_out, is_dead):
         ui_alert("danger", "Ngày ôn tập chưa có câu hỏi được lưu. Hãy tái lập lịch để tạo bộ câu hỏi.")
         return
     session = task.setdefault("review_session", {})
-    session.setdefault("index", 0)
-    session.setdefault("attempts", {})
-    session.setdefault("responses", {})
+    for legacy_key in (
+        "index", "attempts", "responses", "retry_token",
+        "retry_started", "retry_index", "retry_results", "retry_completed",
+    ):
+        session.pop(legacy_key, None)
+    attempt_no = int(session.get("attempt_no", 0) or 0)
 
     if already_checked_out:
         result = task.get("review_result") or {}
         ui_alert("success",
-            f'Đã hoàn thành bài ôn tập · Điểm tham khảo: '
+            f'Đã hoàn thành bài ôn tập · Điểm: '
             f'{fmt_mono(f"{result.get("score", 0)}/{result.get("total", len(questions))}")}'
         )
         for detail in result.get("details", []):
@@ -1872,90 +1881,90 @@ def _render_review_task(task, already_checked_out, is_dead):
                 f'<span class="asf-caption">Nguồn: {html.escape(str(detail.get("source", "")))}</span>',
                 unsafe_allow_html=True,
             )
-        wrong_ids = list(task.get("incorrect_question_ids") or [])
-        if wrong_ids and not session.get("retry_started") and not is_dead:
-            if st.button("Làm lại câu sai một lần", key=f"review_retry_{task['id']}"):
-                session["retry_started"] = True
-                session["retry_index"] = 0
-                session["retry_results"] = {}
-                persist_current_user_state()
-                st.rerun()
-        if session.get("retry_started") and not session.get("retry_completed"):
-            retry_questions = [
-                question for question in questions
-                if str(question.get("id")) in wrong_ids
-            ]
-            retry_index = int(session.get("retry_index", 0))
-            if retry_index < len(retry_questions):
-                question = retry_questions[retry_index]
-                result = _render_review_question(
-                    task, question, f"{task['id']}_retry_{retry_index}",
-                    attempts_remaining=False,
-                )
-                if result:
-                    answer, correct = result
-                    session.setdefault("retry_results", {})[str(question["id"])] = {
-                        "answer": answer, "correct": correct,
-                    }
-                    session["retry_index"] = retry_index + 1
-                    if session["retry_index"] >= len(retry_questions):
-                        session["retry_completed"] = True
-                    persist_current_user_state()
-                    st.rerun()
-            else:
-                session["retry_completed"] = True
-                persist_current_user_state()
-        elif session.get("retry_completed"):
-            st.caption("Đã hoàn thành lượt làm lại câu sai.")
         return
 
     if is_dead:
         return
-    index = min(int(session.get("index", 0)), len(questions) - 1)
-    question = questions[index]
-    question_id = str(question.get("id") or index)
-    attempts = int(session["attempts"].get(question_id, 0))
-    result = _render_review_question(
-        task, question,
-        f"{task['id']}_{index}_{attempts}_{session.get('retry_token', 0)}",
-        attempts_remaining=attempts == 0,
-    )
-    if not result:
+    total = len(questions)
+    pass_threshold = review_pass_threshold(total)
+    last_score = session.get("last_score")
+    if last_score is not None:
+        incorrect_indexes = session.get("incorrect_indexes") or []
+        st.markdown(
+            f"**Điểm: {last_score}/{total} · Chưa đạt "
+            f"(cần tối thiểu {pass_threshold}/{total})**"
+        )
+        st.caption(
+            "Câu sai: " + ", ".join(str(index) for index in incorrect_indexes)
+        )
+        if st.button(
+            "Làm lại",
+            key=f"review_redo_all_{task['id']}_{attempt_no}",
+        ):
+            session["attempt_no"] = attempt_no + 1
+            session.pop("last_score", None)
+            session.pop("incorrect_indexes", None)
+            persist_current_user_state()
+            st.rerun()
         return
-    answer, correct = result
-    session["attempts"][question_id] = attempts + 1
-    session["responses"][question_id] = {
-        "answer": answer,
-        "correct": correct,
-        "question": question.get("question", ""),
-        "correct_answer": (
-            (question.get("accepted_answers") or [""])[0]
-            if question.get("type") == "fill_blank"
-            else question.get("correct_answer", "")
-        ),
-        "explanation": question.get("explanation", ""),
-        "source": question.get("source", ""),
-    }
-    if correct or attempts >= 1:
-        session["index"] = index + 1
-    persist_current_user_state()
-    if session["index"] >= len(questions):
-        details = [
-            session["responses"].get(str(question.get("id") or question_index), {})
-            for question_index, question in enumerate(questions)
-        ]
-        score = sum(bool(detail.get("correct")) for detail in details)
+    form_key = f"review_form_{task['id']}_{attempt_no}"
+    answers = []
+    with st.form(form_key):
+        for index, question in enumerate(questions):
+            answers.append(
+                _render_review_question(
+                    task, question, f"{form_key}_{index}", index
+                )
+            )
+        submitted = st.form_submit_button(
+            "Nộp bài",
+            type="primary",
+            use_container_width=True,
+        )
+    if not submitted:
+        return
+    if any(not str(answer or "").strip() for answer in answers):
+        ui_alert("warning", f"Hãy trả lời đủ {total} câu")
+        return
+
+    try:
+        details = []
+        for question, answer in zip(questions, answers):
+            correct = grade_review_question(question, answer)
+            details.append({
+                "correct": correct,
+                "question": question.get("question", ""),
+                "correct_answer": (
+                    (question.get("accepted_answers") or [""])[0]
+                    if question.get("type") == "fill_blank"
+                    else question.get("correct_answer", "")
+                ),
+                "explanation": question.get("explanation", ""),
+                "source": question.get("source", ""),
+            })
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        ui_alert("danger", f"Không thể chấm bài: {exc}")
+        return
+    score = sum(bool(detail["correct"]) for detail in details)
+    if score >= pass_threshold:
         task["review_result"] = {
             "score": score,
-            "total": len(questions),
+            "total": total,
+            "passed": True,
             "details": details,
         }
         task["incorrect_question_ids"] = [
-            str(question.get("id") or question_index)
-            for question_index, (question, detail) in enumerate(zip(questions, details))
-            if not detail.get("correct")
+            str(question.get("id") or index)
+            for index, (question, detail) in enumerate(zip(questions, details))
+            if not detail["correct"]
         ]
         _mark_task_checked_out(task, {})
+        st.rerun()
+    session["last_score"] = score
+    session["incorrect_indexes"] = [
+        index + 1 for index, detail in enumerate(details) if not detail["correct"]
+    ]
+    persist_current_user_state()
     st.rerun()
 
 
@@ -2190,6 +2199,7 @@ step_heroes = {
     "admin_portal": "Quản trị hệ thống",
 }
 sections = st.session_state.sections
+diagnostic_locked = is_diagnostic_locked(sections)
 total_minutes = sum(int(section.get("duration", 0)) for section in sections)
 remaining_minutes = sum(
     int(section.get("duration", 0)) for section in sections
@@ -2375,22 +2385,9 @@ def render_step_hero(
                     'đầu việc</div>',
                     unsafe_allow_html=True,
                 )
-                streak_class = (
-                    "streak-pill-dead" if st.session_state.simulated_overdue
-                    else "streak-pill-active" if st.session_state.streak_lit
-                    else "streak-pill-zero"
-                )
-                streak_days = st.session_state.streak_days if st.session_state.streak_lit else 0
-                streak_icon = (
-                    '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" '
-                    'style="margin-left:5px;vertical-align:-2px;fill:var(--warning)">'
-                    '<path d="M8.2 1.2c.4 2.2-.8 3.2-1.6 4.2-.5.6-.8 1.2-.8 2a2.1 2.1 0 0 0 4.2 0c0-.7-.3-1.3-.7-1.8 2.1 1 3.5 3 3.5 5.2A4.8 4.8 0 0 1 8 15.5a4.8 4.8 0 0 1-4.8-4.7c0-2.2 1-3.8 2.3-5.3.8-1 1.8-2.2 2.7-4.3z"/>'
-                    '</svg>'
-                    if st.session_state.streak_lit else ""
-                )
                 st.markdown(
-                    f'<span class="{streak_class} asf-hero-streak">Chuỗi: '
-                    f'{fmt_mono(streak_days)} ngày{streak_icon}</span>',
+                    '<div class="asf-hero-label">Chuỗi học tập</div>'
+                    f'<div class="asf-hero-streak">{get_streak_badge_html()}</div>',
                     unsafe_allow_html=True,
                 )
                 if is_admin:
@@ -2522,6 +2519,114 @@ def render_plan_schedule_table(schedule, deadline_at, now=None):
     )
 
 
+def _move_reader_section(direction, labels):
+    if not labels:
+        return
+    current = st.session_state.get("reader_section_selector", labels[0])
+    try:
+        current_index = labels.index(current)
+    except ValueError:
+        current_index = 0
+    next_index = clamp_reader_index(current_index + direction, len(labels))
+    st.session_state.reader_section_selector = labels[next_index]
+
+
+def render_document_reader(sections, task):
+    """Render one scrollable section of the loaded document."""
+    if not sections:
+        ui_alert("info", "Chưa có tài liệu để đọc.")
+        return
+    labels = [
+        reader_label(section, index)
+        for index, section in enumerate(sections)
+    ]
+    task_id = str(task.get("id") or "") if isinstance(task, dict) else ""
+    if st.session_state.get("reader_last_task_id") != task_id:
+        default_index = default_reader_index(sections, task)
+        st.session_state.reader_section_selector = labels[
+            clamp_reader_index(default_index, len(labels))
+        ]
+        st.session_state.reader_last_task_id = task_id
+    elif st.session_state.get("reader_section_selector") not in labels:
+        st.session_state.reader_section_selector = labels[0]
+
+    st.markdown("#### Đọc tài liệu")
+    navigation = st.columns([1, 2.4, 1])
+    with navigation[0]:
+        st.button(
+            "Chặng trước",
+            key="reader_previous",
+            disabled=labels.index(st.session_state.reader_section_selector) == 0,
+            on_click=_move_reader_section,
+            args=(-1, labels),
+            use_container_width=True,
+        )
+    with navigation[1]:
+        selected_label = st.selectbox(
+            "Chọn chặng",
+            options=labels,
+            key="reader_section_selector",
+            label_visibility="collapsed",
+        )
+    with navigation[2]:
+        st.button(
+            "Chặng sau",
+            key="reader_next",
+            disabled=labels.index(selected_label) == len(labels) - 1,
+            on_click=_move_reader_section,
+            args=(1, labels),
+            use_container_width=True,
+        )
+
+    section_index = labels.index(selected_label)
+    section = sections[section_index]
+    if can_translate(section, st.session_state.get("document_title", "")):
+        if not section.get("content_vi"):
+            if st.button(
+                "Dịch chặng này sang tiếng Việt",
+                key=f"reader_translate_{section.get('id', section_index)}",
+            ):
+                with st.spinner("Đang dịch chặng..."):
+                    translation_result = gateway.translate_section(
+                        str(section.get("content") or "")
+                    )
+                if translation_result.get("error"):
+                    ui_alert(
+                        "warning",
+                        "Chưa thể dịch lúc này, vui lòng thử lại.",
+                    )
+                else:
+                    section["content_vi"] = translation_result.get("translation", "")
+                    persist_current_user_state()
+                    st.rerun()
+        else:
+            if st.session_state.get("reader_lang") not in {"Bản gốc", "Tiếng Việt"}:
+                st.session_state.reader_lang = "Tiếng Việt"
+            st.segmented_control(
+                "Ngôn ngữ hiển thị",
+                options=["Bản gốc", "Tiếng Việt"],
+                key="reader_lang",
+            )
+    with st.container(height=420, border=True):
+        st.markdown(
+            f"**Chặng {section_index + 1} · trang "
+            f"{html.escape(str(section.get('pages') or 'Chưa xác định'))}**"
+        )
+        content = str(
+            section.get("content_vi")
+            if section.get("content_vi")
+            and st.session_state.get("reader_lang", "Tiếng Việt") == "Tiếng Việt"
+            else section.get("content") or ""
+        )
+        if content:
+            st.markdown(
+                f'<div class="asf-reader-text">{html.escape(content)}</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            ui_alert("info", "Chặng này chưa có nội dung văn bản.")
+
+
 render_step_hero(
     step_heroes[st.session_state.step],
     st.session_state.step,
@@ -2641,6 +2746,12 @@ elif st.session_state.step == "1_input":
         notice_type, notice_text = st.session_state.pop("scan_notice")
         getattr(st, notice_type)(notice_text)
 
+    diagnostic_items_for_plan = diagnostic_items(st.session_state.sections)
+    diagnostic_locked = is_diagnostic_locked(st.session_state.sections)
+    if diagnostic_locked:
+        st.caption(
+            "Mục 1 đã khoá sau khi nộp bài, hãy tạo kế hoạch mới nếu muốn làm lại."
+        )
     left_col, right_col = st.columns([0.95, 1.3], gap="large")
     with left_col:
         with st.container(border=True):
@@ -2650,8 +2761,9 @@ elif st.session_state.step == "1_input":
                 "Tải tài liệu của bạn (.pdf, .docx, .txt, .md, .csv, .py, .json)",
                 type=["pdf", "docx", "txt", "md", "csv", "py", "json"],
                 key="study_uploaded_file",
+                disabled=diagnostic_locked,
             )
-            if uploaded:
+            if uploaded and not diagnostic_locked:
                 previous_name = st.session_state.get("last_uploaded_name", "")
                 if not st.session_state.get("document_title_input") or st.session_state.get("document_title_input") == previous_name:
                     st.session_state.document_title_input = uploaded.name
@@ -2660,21 +2772,24 @@ elif st.session_state.step == "1_input":
                 "Tên tài liệu / đề bài",
                 key="document_title_input",
                 placeholder="Tên tài liệu hoặc đề bài",
+                disabled=diagnostic_locked,
             )
             st.text_area(
                 "Nội dung tài liệu nhập trực tiếp",
                 key="document_text_input",
                 height=150,
                 placeholder="Dán nội dung ở đây nếu không tải file...",
+                disabled=diagnostic_locked,
             )
             branch_labels = ["Nhánh A: học lý thuyết", "Nhánh B: chạy deadline"]
             selected_branch = st.segmented_control(
                 "Lộ trình học",
                 options=branch_labels,
                 key="study_branch_selector",
+                disabled=diagnostic_locked,
             )
             next_branch = "deadline" if selected_branch == branch_labels[1] else "theory"
-            if next_branch != st.session_state.study_branch:
+            if not diagnostic_locked and next_branch != st.session_state.study_branch:
                 st.session_state.study_branch = next_branch
                 persist_current_user_state()
             if next_branch == "deadline":
@@ -2683,80 +2798,15 @@ elif st.session_state.step == "1_input":
                     key="assignment_text_input",
                     height=100,
                     placeholder="Dán đề bài hoặc mô tả các yêu cầu cần hoàn thành...",
+                    disabled=diagnostic_locked,
                 )
                 st.text_area(
                     "Bản nháp hiện có",
                     key="draft_text_input",
                     height=100,
                     placeholder="Dán phần bài làm đã hoàn thành (nếu có)...",
+                    disabled=diagnostic_locked,
                 )
-            if st.button("Quét tài liệu & dựng roadmap", type="primary", use_container_width=True):
-                result = None
-                detected_name = st.session_state.document_title_input.strip()
-                if next_branch == "deadline" and st.session_state.get("assignment_text_input", "").strip():
-                    result = gateway.scan_draft(
-                        st.session_state.assignment_text_input,
-                        st.session_state.get("draft_text_input", ""),
-                    )
-                    detected_name = detected_name or "Đề bài"
-                elif uploaded:
-                    detected_name = detected_name or uploaded.name
-                    try:
-                        with tempfile.TemporaryDirectory() as temp_dir:
-                            path = os.path.join(temp_dir, os.path.basename(uploaded.name))
-                            with open(path, "wb") as file:
-                                file.write(uploaded.getvalue())
-                            result = gateway.parse_document(path)
-                    except (OSError, ValueError):
-                        result = {"error": "Không thể đọc tài liệu. Vui lòng kiểm tra file rồi thử lại."}
-                else:
-                    text = st.session_state.document_text_input.strip()
-                    detected_name = detected_name or "Tài liệu nhập trực tiếp"
-                    result = gateway.parse_text(detected_name, text)
-
-                if result and result.get("error"):
-                    ui_alert("danger", result["error"])
-                elif result:
-                    prepared_sections = []
-                    for item in result.get("sections", []):
-                        section = dict(item)
-                        section["title"] = normalize_title_case(section.get("title", ""))
-                        section["duration"] = max(1, int(section.get("minutes", section.get("duration", 1)) or 1))
-                        section["difficulty"] = _difficulty_label(section.get("difficulty"))
-                        section["deducted"] = bool(section.get("passed", False))
-                        quizzes = section.get("quiz", [])
-                        if isinstance(quizzes, dict):
-                            quizzes = [quizzes]
-                        section["quizzes"] = quizzes if isinstance(quizzes, list) else []
-                        section["quiz"] = section["quizzes"][0] if section["quizzes"] else {}
-                        prepared_sections.append(section)
-                    if st.session_state.study_status == "new":
-                        for section in prepared_sections:
-                            section["deducted"] = False
-                    st.session_state.sections = prepared_sections
-                    st.session_state.plan_confirmed = False
-                    st.session_state.schedule = []
-                    st.session_state.document_title = (
-                        str(result.get("document_title") or detected_name).strip()
-                    )
-                    st.session_state.document_text = (
-                        "\n\n".join(section.get("content", "") for section in prepared_sections)
-                        or st.session_state.get("document_text_input", "")
-                    )
-                    st.session_state.assignment_text = st.session_state.get("assignment_text_input", "")
-                    persist_current_user_state()
-                    if result.get("source") == "fallback":
-                        st.session_state.scan_notice = (
-                            "warning",
-                            "AI chưa phản hồi nên đang dùng cách chia tạm.",
-                        )
-                    else:
-                        st.session_state.scan_notice = (
-                            "success",
-                            f"Đã dựng roadmap gồm {len(prepared_sections)} chặng.",
-                        )
-                    st.rerun()
-
             st.divider()
             start_date_locked = (
                 st.session_state.plan_confirmed
@@ -2769,34 +2819,38 @@ elif st.session_state.step == "1_input":
                     if start_date_locked
                     else plan_state["today"]
                 )
-                _safe_date_input_value(
-                    "start_date_ui",
-                    start_date_minimum,
-                    start_date_minimum,
-                )
+                if not diagnostic_locked:
+                    _safe_date_input_value(
+                        "start_date_ui",
+                        start_date_minimum,
+                        start_date_minimum,
+                    )
                 selected_start_date = st.date_input(
                     "Ngày bắt đầu",
                     min_value=start_date_minimum,
                     key="start_date_ui",
-                    disabled=start_date_locked,
+                    disabled=diagnostic_locked or start_date_locked,
                 )
             if start_date_locked:
                 st.caption("Ngày bắt đầu đã khóa vì kế hoạch đang chạy.")
             with deadline_date_col:
-                _safe_date_input_value(
-                    "deadline_date_ui",
-                    plan_state["today"],
-                    plan_state["today"],
-                )
+                if not diagnostic_locked:
+                    _safe_date_input_value(
+                        "deadline_date_ui",
+                        plan_state["today"],
+                        plan_state["today"],
+                    )
                 selected_deadline_date = st.date_input(
                     "Ngày hạn cuối",
                     min_value=plan_state["today"],
                     key="deadline_date_ui",
+                    disabled=diagnostic_locked,
                 )
             with deadline_time_col:
                 selected_deadline_time = st.time_input(
                     "Giờ hạn cuối",
                     key="deadline_time_ui",
+                    disabled=diagnostic_locked,
                 )
             deadline_at = datetime.datetime.combine(
                 selected_deadline_date, selected_deadline_time
@@ -2864,12 +2918,14 @@ elif st.session_state.step == "1_input":
                     "Hãy đổi ngày, giảm quỹ của kế hoạch khác hoặc xóa kế hoạch.",
                 )
             else:
-                budget_default = min(
-                    90,
-                    quota_max,
+                budget_default = min(90, quota_max)
+                current_budget = int(
+                    st.session_state.get("budget_minutes_ui", budget_default)
                 )
-                current_budget = int(st.session_state.get("budget_minutes_ui", budget_default))
-                if current_budget < 15 or current_budget > quota_max:
+                if (
+                    not diagnostic_locked
+                    and (current_budget < 15 or current_budget > quota_max)
+                ):
                     st.session_state.budget_minutes_ui = max(
                         15, min(quota_max // 15 * 15, budget_default)
                     )
@@ -2880,6 +2936,7 @@ elif st.session_state.step == "1_input":
                     step=15,
                     format="%d phút",
                     key="budget_minutes_ui",
+                    disabled=diagnostic_locked,
                 )
                 st.markdown(
                     fmt_mono(f"{selected_budget_minutes} phút/ngày"),
@@ -2891,6 +2948,7 @@ elif st.session_state.step == "1_input":
                 "Trạng thái học tập",
                 options=status_labels,
                 key="study_status_selector",
+                disabled=diagnostic_locked,
             )
             status_values = {
                 "Mới học (0%)": "new",
@@ -2898,7 +2956,7 @@ elif st.session_state.step == "1_input":
                 "Ôn lại lỗ hổng": "review",
             }
             next_status = status_values.get(selected_status, "new")
-            if next_status != st.session_state.study_status:
+            if not diagnostic_locked and next_status != st.session_state.study_status:
                 st.session_state.study_status = next_status
                 if next_status == "new":
                     for section in st.session_state.sections:
@@ -2909,7 +2967,93 @@ elif st.session_state.step == "1_input":
                 st.rerun()
 
             if selected_status == "new":
-                ui_alert("info", "Ở trạng thái mới học (0%), roadmap sẽ không khấu trừ kiến thức đã biết.")
+                ui_alert(
+                    "info",
+                    "Ở trạng thái mới học (0%), roadmap sẽ không khấu trừ kiến thức đã biết.",
+                )
+
+            scan_disabled = bool(
+                diagnostic_locked
+                or date_validation_error
+                or quota_validation_error
+            )
+            if scan_disabled and not diagnostic_locked:
+                st.caption(
+                    date_validation_error
+                    or quota_validation_error
+                    or "Không thể quét tài liệu khi mục 1 đang khóa."
+                )
+            if st.button(
+                "Quét tài liệu & dựng roadmap",
+                type="primary",
+                use_container_width=True,
+                disabled=scan_disabled,
+            ):
+                result = None
+                detected_name = st.session_state.document_title_input.strip()
+                if next_branch == "deadline" and st.session_state.get("assignment_text_input", "").strip():
+                    result = gateway.scan_draft(
+                        st.session_state.assignment_text_input,
+                        st.session_state.get("draft_text_input", ""),
+                    )
+                    detected_name = detected_name or "Đề bài"
+                elif uploaded:
+                    detected_name = detected_name or uploaded.name
+                    try:
+                        with tempfile.TemporaryDirectory() as temp_dir:
+                            path = os.path.join(temp_dir, os.path.basename(uploaded.name))
+                            with open(path, "wb") as file:
+                                file.write(uploaded.getvalue())
+                            result = gateway.parse_document(path)
+                    except (OSError, ValueError):
+                        result = {"error": "Không thể đọc tài liệu. Vui lòng kiểm tra file rồi thử lại."}
+                else:
+                    text = st.session_state.document_text_input.strip()
+                    detected_name = detected_name or "Tài liệu nhập trực tiếp"
+                    result = gateway.parse_text(detected_name, text)
+
+                if result and result.get("error"):
+                    ui_alert("danger", result["error"])
+                elif result:
+                    prepared_sections = []
+                    for item in result.get("sections", []):
+                        section = dict(item)
+                        section["title"] = normalize_title_case(section.get("title", ""))
+                        section["duration"] = max(1, int(section.get("minutes", section.get("duration", 1)) or 1))
+                        section["difficulty"] = _difficulty_label(section.get("difficulty"))
+                        section["deducted"] = False
+                        quizzes = section.get("quiz", [])
+                        if isinstance(quizzes, dict):
+                            quizzes = [quizzes]
+                        section["quizzes"] = quizzes if isinstance(quizzes, list) else []
+                        section["quiz"] = section["quizzes"][0] if section["quizzes"] else {}
+                        prepared_sections.append(section)
+                    if st.session_state.study_status == "new":
+                        for section in prepared_sections:
+                            section["deducted"] = False
+                    st.session_state.sections = prepared_sections
+                    st.session_state.plan_confirmed = False
+                    st.session_state.schedule = []
+                    st.session_state.document_title = (
+                        str(result.get("document_title") or detected_name).strip()
+                    )
+                    st.session_state.document_text = (
+                        "\n\n".join(section.get("content", "") for section in prepared_sections)
+                        or st.session_state.get("document_text_input", "")
+                    )
+                    st.session_state.assignment_text = st.session_state.get("assignment_text_input", "")
+                    persist_current_user_state()
+                    if result.get("source") == "fallback":
+                        st.session_state.scan_notice = (
+                            "warning",
+                            "AI chưa phản hồi nên đang dùng cách chia tạm.",
+                        )
+                    else:
+                        st.session_state.scan_notice = (
+                            "success",
+                            f"Đã dựng roadmap gồm {len(prepared_sections)} chặng.",
+                        )
+                    st.rerun()
 
     with right_col:
         with st.container(border=True):
@@ -2926,108 +3070,83 @@ elif st.session_state.step == "1_input":
                     chip_class = "asf-chip asf-chip-active" if is_done else "asf-chip"
                     chip_status = "Đã nắm vững" if is_done else "Cần học"
                     st.markdown(
-                        f'<div class="{chip_class}"><strong>{fmt_mono(index + 1)}</strong> '
+                        f'<div cilass="{chip_class}"><strong>{fmt_mono(index + 1)}</strong> '
                         f'{html.escape(str(section.get("title", ""))[:24])}<br>'
                         f'<span class="asf-caption">{fmt_mono(f"{int(section.get("duration", 0))} phút")} · {chip_status}</span></div>',
                         unsafe_allow_html=True,
                     )
-            st.markdown(
-                f'<div class="asf-caption">Đã hoàn thành {fmt_mono(f"{deducted_count} / {len(sections)} chặng")}</div>',
-                unsafe_allow_html=True,
-            )
-
             if not st.session_state.sections:
                 ui_alert("info", "Tải tài liệu hoặc nhập nội dung để dựng roadmap kiến thức.")
-            for index, section in enumerate(st.session_state.sections):
-                is_done = bool(section.get("deducted"))
-                quizzes = section.get("quizzes") or []
-                quiz = quizzes[0] if quizzes else section.get("quiz")
-                quiz = normalize_quiz(quiz)
-                has_quiz = isinstance(quiz, dict) and bool(quiz.get("question"))
-                with st.container(border=True):
-                    meta_cols = st.columns([4, 1.35])
-                    with meta_cols[0]:
-                        page_label = str(section.get("pages", "Chưa xác định"))
-                        if not page_label.lower().startswith("trang"):
-                            page_label = f"trang {page_label}"
-                        else:
-                            page_label = page_label[:1].lower() + page_label[1:]
+
+            if diagnostic_items_for_plan and (
+                st.session_state.study_status in {"continue", "review"}
+            ):
+                if diagnostic_locked:
+                    score = sum(
+                        bool((section.get("diagnostic_result") or {}).get("correct"))
+                        for section in st.session_state.sections
+                    )
+                    st.markdown("### Bài kiểm tra đầu vào")
+                    st.markdown(f"**Điểm: {score}/{len(diagnostic_items_for_plan)}**")
+                    for number, item in enumerate(diagnostic_items_for_plan, start=1):
+                        section_index = item.get("section_index", 0)
+                        if not 0 <= section_index < len(st.session_state.sections):
+                            continue
+                        section = st.session_state.sections[section_index]
+                        detail = section.get("diagnostic_result")
+                        if not detail:
+                            continue
+                        status = "Đúng" if detail.get("correct") else "Sai"
+                        title = str(section.get("title") or "Chặng chưa đặt tên")
+                        page_label = str(section.get("pages") or "Chưa xác định")
                         st.markdown(
-                            f'<div class="asf-caption">Chặng {fmt_mono(f"{index + 1:02d}")} · '
-                            f'{fmt_mono(page_label)}</div>',
-                            unsafe_allow_html=True,
+                            f"**Câu {number}: {status}** · "
+                            f"Chặng {section_index + 1}: {html.escape(title)} · "
+                            f"{html.escape(page_label)} · "
+                            f"{html.escape(str(item.get('question', '')))}"
                         )
-                        title_text = html.escape(str(section.get("title", "")))
-                        if is_done:
-                            st.markdown(
-                                f'<div class="asf-section-title" style="text-decoration:line-through;color:var(--text-subtle)">{title_text}</div>',
-                                unsafe_allow_html=True,
+                        correct_letter = str(item.get("correct_answer") or "")
+                        correct_text = (item.get("options") or {}).get(correct_letter, "")
+                        st.caption(
+                            f"Đáp án đúng: {correct_letter}. {correct_text} · "
+                            f"{item.get('explanation') or 'Không có giải thích.'}"
+                        )
+                else:
+                    with st.form("diagnostic_test_form"):
+                        diagnostic_answers = []
+                        for item in diagnostic_items_for_plan:
+                            choices = [
+                                f"{letter}. {answer}"
+                                for letter, answer in sorted(item["options"].items())
+                            ]
+                            diagnostic_answers.append(
+                                st.radio(
+                                    item["question"],
+                                    options=choices,
+                                    index=None,
+                                    key=f"roadmap_quiz_answer_{item['section_index']}",
+                                )
+                            )
+                        diagnostic_submitted = st.form_submit_button(
+                            "Nộp bài", type="primary", use_container_width=True
+                        )
+                    if diagnostic_submitted:
+                        if any(not str(answer or "").strip() for answer in diagnostic_answers):
+                            ui_alert(
+                                "warning",
+                                f"Hãy trả lời đủ {len(diagnostic_items_for_plan)} câu",
                             )
                         else:
-                            st.markdown(f'<div class="asf-section-title">{title_text}</div>', unsafe_allow_html=True)
-                        point_count = len(section.get("key_points", []))
-                        st.markdown(
-                            f'<div class="asf-caption">{fmt_mono(point_count)} ý chính · '
-                            f'Độ khó: {html.escape(str(section.get("difficulty", "Trung bình")))} · '
-                            f'{fmt_mono(f"{int(section.get("duration", 0))} phút")}</div>',
-                            unsafe_allow_html=True,
-                        )
-                    with meta_cols[1]:
-                        if is_done:
-                            st.markdown(
-                                f'<div class="asf-done">Đã nắm vững (-{fmt_mono(f"{int(section.get("duration", 0))}p")})</div>',
-                                unsafe_allow_html=True,
+                            diagnostic_result = grade_diagnostic(
+                                diagnostic_items_for_plan, diagnostic_answers
                             )
-                        elif not has_quiz and st.button(
-                            "Xác nhận đã biết",
-                            key=f"deduct_section_{index}",
-                            disabled=st.session_state.study_status == "new",
-                            use_container_width=True,
-                        ):
-                            st.session_state.sections[index]["deducted"] = True
+                            apply_diagnostic_result(
+                                st.session_state.sections, diagnostic_result
+                            )
                             st.session_state.plan_confirmed = False
                             st.session_state.schedule = []
                             persist_current_user_state()
                             st.rerun()
-                    if has_quiz:
-                        st.markdown(
-                            f"**Câu hỏi chẩn đoán:** {html.escape(str(quiz['question']))}"
-                        )
-                        if is_done:
-                            st.caption("Chặng này đã được xác nhận kiến thức.")
-                        else:
-                            answer_choices = {
-                                f"{letter}. {answer}": letter
-                                for letter, answer in sorted(quiz["options"].items())
-                            }
-                            selected_answer = st.radio(
-                                "Chọn một đáp án",
-                                options=list(answer_choices),
-                                index=None,
-                                key=f"roadmap_quiz_answer_{index}",
-                                label_visibility="collapsed",
-                            )
-                            if st.button(
-                                "Kiểm tra đáp án & xác nhận kiến thức",
-                                key=f"roadmap_quiz_submit_{index}",
-                                disabled=selected_answer is None,
-                                use_container_width=True,
-                            ):
-                                if answer_choices.get(selected_answer) == quiz.get("correct_answer"):
-                                    if st.session_state.study_status == "new":
-                                        ui_alert("success",
-                                            "Đáp án chính xác, nhưng trạng thái Mới học (0%) không cho khấu trừ."
-                                        )
-                                    else:
-                                        st.session_state.sections[index]["deducted"] = True
-                                        st.session_state.plan_confirmed = False
-                                        st.session_state.schedule = []
-                                        persist_current_user_state()
-                                        st.rerun()
-                                else:
-                                    ui_alert("danger", "Đáp án chưa chính xác. Hãy xem lại nội dung chặng rồi thử lại.")
-                    else:
-                        st.caption("Chặng này chưa có câu hỏi chẩn đoán; bạn có thể xác nhận tự học.")
 
             st.divider()
             footer_cols = st.columns([2, 1])
@@ -3038,17 +3157,30 @@ elif st.session_state.step == "1_input":
                     unsafe_allow_html=True,
                 )
             with footer_cols[1]:
+                diagnostic_pending = (
+                    st.session_state.study_status in {"continue", "review"}
+                    and bool(diagnostic_items_for_plan)
+                    and not diagnostic_locked
+                )
                 if st.button(
                     "Xác nhận roadmap & sang Bước 2: chọn mục tiêu",
                     type="primary",
                     use_container_width=True,
-                    disabled=bool(date_validation_error or quota_validation_error),
+                    disabled=bool(
+                        date_validation_error
+                        or quota_validation_error
+                        or diagnostic_pending
+                    ),
                 ):
                     st.session_state.step = "2_feasibility"
                     persist_current_user_state()
                     st.rerun()
+                if diagnostic_pending:
+                    st.caption(
+                        "Hãy nộp bài kiểm tra đầu vào trước khi sang Bước 2."
+                    )
 
-    if (
+    if not diagnostic_locked and (
         st.session_state.daily_time_budget != selected_budget_minutes / 60
         or st.session_state.deadline_date != selected_deadline_date
         or st.session_state.deadline_time != selected_deadline_time
@@ -3060,7 +3192,7 @@ elif st.session_state.step == "1_input":
         st.session_state.schedule = []
         persist_current_user_state()
         st.rerun()
-    if (
+    if not diagnostic_locked and (
         st.session_state.start_date != selected_start_date
         and not date_validation_error
         and not quota_validation_error
@@ -3198,6 +3330,7 @@ elif st.session_state.step == "2_feasibility":
                     if question_count else {"questions": []}
                 )
                 review_questions = question_result.get("questions") or []
+                generation_warning = getattr(review_questions, "warning", None)
                 planned_schedule = gateway.build_plan_schedule(
                     sections,
                     st.session_state.target_tier,
@@ -3222,6 +3355,11 @@ elif st.session_state.step == "2_feasibility":
                     st.session_state.review_question_notice = (
                         "warning",
                         f'Đang dùng bộ câu hỏi tạo tự động. {question_result["warning"]}',
+                    )
+                if generation_warning:
+                    st.session_state.review_question_notice = (
+                        "warning",
+                        generation_warning,
                     )
                 if question_count and not review_questions:
                     st.session_state.review_question_notice = (
@@ -3319,8 +3457,6 @@ elif st.session_state.step == "3_workspace":
     tasks_by_date = schedule_window["tasks_by_date"]
     past_dates = schedule_window["past_dates"]
     current_tasks = schedule_window["current_tasks"]
-    preview_dates = schedule_window["preview_dates"]
-    later_dates = schedule_window["later_dates"]
     study_tasks = [
         task for task in st.session_state.schedule
         if task.get("task_type", "study") == "study"
@@ -3515,30 +3651,7 @@ elif st.session_state.step == "3_workspace":
                 if str(early_review_id) == str(next_review.get("id")):
                     render_workspace_task(next_review, preview=True)
 
-        for preview_date in preview_dates:
-            preview_tasks = [
-                task for task in tasks_by_date[preview_date]
-                if task.get("task_type") != "free"
-            ]
-            if not preview_tasks:
-                continue
-            st.markdown(
-                f"**Xem trước {fmt_mono(preview_date.strftime('%d/%m'))} · Ngày "
-                f"{fmt_mono(int(preview_tasks[0].get('day', 0)))}**",
-                unsafe_allow_html=True,
-            )
-            for task in preview_tasks:
-                is_review = task.get("task_type") == "review"
-                render_workspace_task(
-                    task,
-                    preview=(not (is_review and review_unlocked and task is active)),
-                )
-
-        if later_dates:
-            st.markdown(
-                f'<div class="asf-caption">Còn {fmt_mono(len(later_dates))} ngày nữa</div>',
-                unsafe_allow_html=True,
-            )
+        render_document_reader(sections, active)
 
         st.write("")
         footer_cols = st.columns([1, 1.6])
@@ -3562,14 +3675,7 @@ elif st.session_state.step == "3_workspace":
                 st.rerun()
 
     with col_assistant:
-        title_cols = st.columns([2, 1])
-        with title_cols[0]:
-            st.markdown("#### Trợ lý ảo hỗ trợ bài tập")
-        with title_cols[1]:
-            st.markdown(
-                '<div class="asf-assistant-warning">Tuyệt đối không làm hộ</div>',
-                unsafe_allow_html=True,
-            )
+        st.markdown("#### Trợ lý ảo hỗ trợ bài tập")
         st.markdown("**Gợi ý câu hỏi hỗ trợ bài tập:**")
         if st.button(
             "Gợi ý hướng tư duy mục này",
@@ -3641,6 +3747,14 @@ elif st.session_state.step == "3_workspace":
 # BƯỚC 4: NGHIỆM THU KỶ LUẬT & TÁI LẬP LỊCH THÍCH ỨNG
 # ==============================================================================
 elif st.session_state.step == "4_discipline":
+    st.markdown(
+        '<div class="asf-discipline-header">'
+        '<div><div class="asf-discipline-title">Nghiệm thu & chuyển xám</div>'
+        '<div class="asf-discipline-subtitle">Xác nhận tiến độ hôm nay và duy trì chuỗi học tập</div></div>'
+        f'<div>{get_streak_badge_html()}</div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
     has_dead_tasks = any(
         task.get("status") == "dead" and not task.get("checkout_verified")
         for task in st.session_state.schedule
@@ -4058,23 +4172,50 @@ elif st.session_state.step == "4_discipline":
 
     with col_state:
         with st.container(border=True):
-            st.markdown("#### 2. Chuỗi kỷ luật theo ngày")
+            st.markdown("#### 2. Lịch nghiệm thu & chuỗi kỷ luật")
             if has_dead_tasks or st.session_state.simulated_overdue:
                 ui_alert("danger", "Kế hoạch học tập bị dừng.")
-            elif st.session_state.schedule:
-                for day_state in study_days_status(
-                    st.session_state.schedule,
-                    start_date=st.session_state.start_date,
-                    now=current_study_datetime(
-                        day_offset=st.session_state.today_offset_days
-                    ),
-                ):
-                    day_label = "đã check 🔥" if day_state["checked_out"] else "chưa check 🩶"
+            if st.session_state.schedule:
+                day_statuses = {
+                    item["day"]: item
+                    for item in study_days_status(
+                        st.session_state.schedule,
+                        start_date=st.session_state.start_date,
+                        now=current_study_datetime(
+                            day_offset=st.session_state.today_offset_days
+                        ),
+                    )
+                }
+                tasks_by_day = {}
+                for task in st.session_state.schedule:
+                    if not isinstance(task, dict) or task.get("task_type") == "free":
+                        continue
+                    try:
+                        day = max(1, int(task.get("day", 1)))
+                    except (TypeError, ValueError):
+                        day = 1
+                    tasks_by_day.setdefault(day, []).append(task)
+                for day in sorted(tasks_by_day):
+                    day_tasks = tasks_by_day[day]
+                    day_state = day_statuses.get(day, {})
+                    checked = bool(day_state.get("checked_out"))
+                    task_date = scheduled_date_for_task(
+                        day_tasks[0],
+                        st.session_state.start_date,
+                    )
+                    status_label = "Đã nghiệm thu" if checked else "Chưa nghiệm thu"
+                    status_class = (
+                        "asf-checkout-completed" if checked else "asf-checkout-active"
+                    )
                     st.markdown(
-                        f"Ngày {fmt_mono(day_state['day'])}: {day_label}",
+                        f'<div class="asf-day-checkout-row">'
+                        f'<div><strong>Ngày {fmt_mono(day)}</strong> · '
+                        f'{fmt_mono(task_date.strftime("%d/%m"))}'
+                        f'<div class="asf-caption">{len(day_tasks)} đầu việc</div></div>'
+                        f'<span class="{status_class}">{status_label}</span></div>',
                         unsafe_allow_html=True,
                     )
-            else:
+            elif not has_dead_tasks and not st.session_state.simulated_overdue:
                 ui_alert("info", "Chưa có kế hoạch học tập.")
 
         if is_admin:

@@ -16,6 +16,7 @@ from core.pipeline import (
     verbal_grade as _verbal_grade,
 )
 from ai.tv1_parsing_quiz.review_quiz import generate_review_questions as _generate_review_questions
+from ai.tv1_parsing_quiz.section_translator import translate_text as _translate_text
 from core.review import grade_review_question as _grade_review_question
 from core.feasibility import validate_plan_dates as _validate_plan_dates
 from core.schedule_logic import build_plan_schedule as _build_plan_schedule
@@ -156,6 +157,15 @@ def grade_review(question, answer):
         "/api/v1/review/grade",
         json_data={"question": question, "answer": answer},
     )
+
+
+def translate_section(text):
+    if not _backend_url():
+        return _translate_text(text)
+    result = _post("/api/v1/translate/section", json_data={"text": text})
+    if result.get("error"):
+        return _translate_text(text)
+    return result
 
 
 def validate_plan_dates(start_date, deadline_at, now=None):
