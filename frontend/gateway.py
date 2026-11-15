@@ -1,6 +1,8 @@
 """Gateway for in-process AI services or the optional FastAPI backend."""
 
 import os
+import logging
+from time import perf_counter
 from pathlib import Path
 
 import requests
@@ -22,6 +24,7 @@ from core.feasibility import validate_plan_dates as _validate_plan_dates
 from core.schedule_logic import build_plan_schedule as _build_plan_schedule
 
 REQUEST_TIMEOUT_SECONDS = 45
+log = logging.getLogger(__name__)
 
 
 def _backend_url():
@@ -129,12 +132,15 @@ def verbal_grade(**kwargs):
 
 def generate_review_questions(sections, count):
     if not _backend_url():
+        started = perf_counter()
         questions = _generate_review_questions(sections, count)
+        log.info("gateway.generate_review_questions_seconds=%.3f", perf_counter() - started)
         return {
             "questions": questions,
             "automatic_fallback": any(
                 question.get("source_kind") == "automatic" for question in questions
-            ),
+            ) or getattr(questions, "automatic_fallback", False),
+            **({"warning": questions.warning} if getattr(questions, "warning", None) else {}),
         }
     result = _post(
         "/api/v1/review/generate",
@@ -245,10 +251,11 @@ def build_plan_schedule(
     now=None,
     allow_past_start=False,
 ):
+    started = perf_counter()
     if not _backend_url():
         if not allow_past_start:
             _validate_plan_dates(start_date, deadline_at, now=now)
-        return _build_plan_schedule(
+        result = _build_plan_schedule(
             sections,
             target_tier,
             daily_minutes,
@@ -260,7 +267,9 @@ def build_plan_schedule(
             review_sections=review_sections,
             now=now,
         )
-    return _post(
+        log.info("gateway.build_plan_schedule_seconds=%.3f", perf_counter() - started)
+        return result
+    result = _post(
         "/api/v1/schedule/build-plan",
         json_data={
             "sections": sections or [],
@@ -277,6 +286,8 @@ def build_plan_schedule(
         },
         expected_type=list,
     )
+    log.info("gateway.build_plan_schedule_seconds=%.3f", perf_counter() - started)
+    return result
 
 
 __all__ = [

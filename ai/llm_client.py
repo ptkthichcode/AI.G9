@@ -25,8 +25,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 log = logging.getLogger("llm_client")
 
-MAX_RETRIES = 2
+MAX_RETRIES = 1
 RETRY_DELAY = 1.0
+GEMINI_TIMEOUT_SECONDS = 30_000
 GEMINI_MODEL = "gemini-3.1-flash-lite"
 OPENAI_MODEL = "gpt-4o-mini"
 
@@ -136,7 +137,11 @@ def _call_gemini(prompt: str, system: Optional[str], temperature: float, max_tok
     if not api_key or api_key == "your_key_here":
         raise RuntimeError("GEMINI_API_KEY chưa được cấu hình.")
 
-    client = genai.Client(api_key=api_key)
+    client_kwargs = {"api_key": api_key}
+    http_options = getattr(types, "HttpOptions", None)
+    if http_options is not None:
+        client_kwargs["http_options"] = http_options(timeout=GEMINI_TIMEOUT_SECONDS)
+    client = genai.Client(**client_kwargs)
     model = os.getenv("GEMINI_MODEL", "").strip() or GEMINI_MODEL
 
     kwargs = {

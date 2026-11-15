@@ -3,6 +3,7 @@ from streamlit_cookies_controller import CookieController
 import datetime
 import html
 import json
+import logging
 import math
 import time
 import os
@@ -10,6 +11,7 @@ import random
 import re
 import sys
 import tempfile
+from time import perf_counter
 
 # Add the repository root before importing project packages when launched by Streamlit.
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,6 +46,10 @@ from frontend.auth_db import (
 )
 from core.adapters import difficulty_to_display, normalize_quiz
 from frontend import gateway, auth_db as auth_db_module
+from frontend.review_cache import (
+    get_review_questions,
+    put_review_questions,
+)
 from frontend.diagnostic_logic import (
     apply_diagnostic_result,
     diagnostic_items,
@@ -94,6 +100,7 @@ from frontend.checkout_logic import (
 
 # Khởi tạo cơ sở dữ liệu SQLite cục bộ
 init_db()
+log = logging.getLogger(__name__)
 COOKIE_NAME = "adaptive_study_session"
 cookie_controller = CookieController(key="adaptive_study_session_controller")
 
@@ -1150,6 +1157,7 @@ def _normalized_timer_state(value):
 
 def persist_current_user_state():
     if st.session_state.current_user:
+        started = perf_counter()
         save_user_data(
             user_id=st.session_state.current_user["id"],
             streak_days=st.session_state.streak_days,
@@ -1172,6 +1180,53 @@ def persist_current_user_state():
             plan_confirmed=st.session_state.get("plan_confirmed", False),
             start_date=st.session_state.get("start_date", current_study_date()),
         )
+        log.info("persist_current_user_state_seconds=%.3f", perf_counter() - started)
+
+
+def _get_review_questions_cached(sections, count):
+    cached = get_review_questions(sections, count)
+    if cached is not None:
+        return {
+            "questions": cached,
+            "automatic_fallback": False,
+            "cache_hit": True,
+        }
+    result = gateway.generate_review_questions(sections, count)
+    questions = result.get("questions") or []
+    put_review_questions(
+        sections,
+        questions,
+        warning=result.get("warning"),
+        automatic_fallback=result.get("automatic_fallback", False),
+    )
+    return result
+
+
+def _generate_and_build_review_schedule(
+    sections,
+    question_count,
+    target_tier,
+    daily_minutes,
+    current_deadline,
+    start_date,
+    now,
+):
+    question_result = (
+        _get_review_questions_cached(sections, question_count)
+        if question_count else {"questions": []}
+    )
+    review_questions = question_result.get("questions") or []
+    planned_schedule = gateway.build_plan_schedule(
+        sections,
+        target_tier,
+        daily_minutes,
+        deadline_at=current_deadline,
+        start_date=start_date,
+        review_questions=review_questions,
+        review_sections=sections,
+        now=now,
+    )
+    return question_result, planned_schedule
 
 def _difficulty_label(value):
     return difficulty_to_display(value)
@@ -1707,9 +1762,12 @@ def _refresh_study_schedule():
             * review_question_count(st.session_state.daily_time_budget_minutes)
         )
         if question_count:
-            generated = gateway.generate_review_questions(
-                st.session_state.sections, question_count
-            )
+            with st.spinner(
+                "Đang tạo câu hỏi ôn tập từ tài liệu, có thể mất vài chục giây..."
+            ):
+                generated = _get_review_questions_cached(
+                    st.session_state.sections, question_count
+                )
             review_questions = generated.get("questions") or []
             if generated.get("automatic_fallback"):
                 st.session_state.review_question_notice = (
@@ -3308,6 +3366,7 @@ elif st.session_state.step == "2_feasibility":
                 disabled=selected_locked,
                 key="confirm_study_goal",
             ):
+                handler_started = perf_counter()
                 now = app_now
                 study_preview = build_schedule(
                     sections,
@@ -3325,22 +3384,22 @@ elif st.session_state.step == "2_feasibility":
                     review_capacity["review_days"]
                     * review_question_count(daily_minutes)
                 )
-                question_result = (
-                    gateway.generate_review_questions(sections, question_count)
-                    if question_count else {"questions": []}
-                )
+                with st.spinner(
+                    "Đang tạo câu hỏi ôn tập từ tài liệu, có thể mất vài chục giây..."
+                ):
+                    question_result, planned_schedule = (
+                        _generate_and_build_review_schedule(
+                            sections,
+                            question_count,
+                            st.session_state.target_tier,
+                            daily_minutes,
+                            current_deadline,
+                            st.session_state.start_date,
+                            now,
+                        )
+                    )
                 review_questions = question_result.get("questions") or []
                 generation_warning = getattr(review_questions, "warning", None)
-                planned_schedule = gateway.build_plan_schedule(
-                    sections,
-                    st.session_state.target_tier,
-                    daily_minutes,
-                    deadline_at=current_deadline,
-                    start_date=st.session_state.start_date,
-                    review_questions=review_questions,
-                    review_sections=sections,
-                    now=now,
-                )
                 if isinstance(planned_schedule, dict) and planned_schedule.get("error"):
                     ui_alert("danger", planned_schedule["error"])
                     st.stop()
@@ -3375,6 +3434,10 @@ elif st.session_state.step == "2_feasibility":
                     st.stop()
                 st.session_state.step = "3_workspace"
                 persist_current_user_state()
+                log.info(
+                    "confirm_study_goal_handler_seconds=%.3f",
+                    perf_counter() - handler_started,
+                )
                 st.rerun()
         else:
             review_count = sum(

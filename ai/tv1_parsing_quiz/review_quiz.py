@@ -1,8 +1,11 @@
 """Generate a persisted mixed review set from the loaded document."""
 
 import json
+import logging
 import re
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from time import perf_counter
 
 from ai.llm_client import call_llm_json, provider_for
 from ai.tv1_parsing_quiz.quiz_generator import generate_diagnostic_quiz
@@ -15,6 +18,8 @@ from core.constants import (
 )
 from core.text import normalize_title_case
 
+log = logging.getLogger(__name__)
+
 _STOPWORDS = {
     "những", "trong", "được", "không", "chính", "người", "thông", "thường",
     "nguyên", "nhưng", "phương", "pháp", "chương", "trình", "việc", "điều",
@@ -25,9 +30,10 @@ _STOPWORDS = {
 class ReviewQuestionList(list):
     """List-compatible result carrying generation warnings for local callers."""
 
-    def __init__(self, questions=(), warning=None):
+    def __init__(self, questions=(), warning=None, automatic_fallback=False):
         super().__init__(questions)
         self.warning = warning
+        self.automatic_fallback = automatic_fallback
 
 
 def _section_difficulty(section):
@@ -196,7 +202,11 @@ def generate_fill_in_blank_questions(
     generated = []
     if provider:
         try:
-            raw = call_llm_json(prompt=material, system_prompt=prompt, provider=provider, max_tokens=3000)
+            started = perf_counter()
+            try:
+                raw = call_llm_json(prompt=material, system_prompt=prompt, provider=provider, max_tokens=3000)
+            finally:
+                log.info("review_fill_llm_seconds=%.3f", perf_counter() - started)
             data = json.loads(raw)
             section_by_id = {str(section.get("id")): section for section in sections}
             for item in data.get("questions", []) if isinstance(data, dict) else []:
@@ -254,15 +264,19 @@ def _round_mcqs(sections, count, provider, used_keys, round_no):
         f"\nĐây là lượt ôn ngày {round_no}. Không được lặp/diễn đạt lại các câu sau; "
         f"hỏi khía cạnh khác, trải đều các chặng:\n{used_text}"
     )
-    result = generate_diagnostic_quiz(
-        material + instruction,
-        {"sections": [
-            {"id": str(section.get("id") or ""), "title": str(section.get("title") or "")}
-            for section in sections
-        ]},
-        num_questions=count,
-        provider=provider,
-    )
+    started = perf_counter()
+    try:
+        result = generate_diagnostic_quiz(
+            material + instruction,
+            {"sections": [
+                {"id": str(section.get("id") or ""), "title": str(section.get("title") or "")}
+                for section in sections
+            ]},
+            num_questions=count,
+            provider=provider,
+        )
+    finally:
+        log.info("review_mcq_llm_seconds=%.3f", perf_counter() - started)
     by_id = {str(section.get("id")): section for section in sections}
     mcqs = []
     for item in result.get("quiz", []) if isinstance(result, dict) else []:
@@ -307,27 +321,76 @@ def generate_review_questions(sections, total_count, provider=None):
     sections = [section for section in sections or [] if isinstance(section, dict)]
     if total_count <= 0 or not sections:
         return ReviewQuestionList()
-    used_keys = _diagnostic_exclusion_keys(sections)
-    questions = []
+    diagnostic_keys = _diagnostic_exclusion_keys(sections)
+    round_specs = []
     remaining = total_count
     round_no = 1
     while remaining:
         round_count = min(REVIEW_QUESTIONS_PER_DAY, remaining)
-        mcq_count = min(3, round_count)
-        fill_count = min(2, round_count - mcq_count)
-        round_questions = _round_mcqs(
-            sections, mcq_count, provider, used_keys, round_no
-        )
-        round_questions.extend(generate_fill_in_blank_questions(
-            sections, fill_count, provider, used_keys=used_keys, round_no=round_no
-        ))
-        questions.extend(_balance_questions(round_questions, sections, round_count))
-        remaining -= len(round_questions)
-        if len(round_questions) < round_count:
-            break
+        round_specs.append((round_no, min(3, round_count), min(2, round_count - min(3, round_count))))
+        remaining -= round_count
         round_no += 1
+
+    round_results = {day: [] for day, _, _ in round_specs}
+    round_started = {day: perf_counter() for day, _, _ in round_specs}
+    jobs = {}
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(round_specs) * 2))) as executor:
+        for day, mcq_count, fill_count in round_specs:
+            base_keys = set(diagnostic_keys)
+            jobs[executor.submit(
+                _round_mcqs, sections, mcq_count, provider, set(base_keys), day
+            )] = day
+            jobs[executor.submit(
+                generate_fill_in_blank_questions,
+                sections, fill_count, provider, set(base_keys), day,
+            )] = day
+        for future in as_completed(jobs):
+            day = jobs[future]
+            try:
+                round_results[day].extend(future.result())
+            except Exception:
+                log.exception("review_round_worker_failed day=%s", day)
+
+    questions = []
+    automatic_fallback = False
+    for day, mcq_count, fill_count in round_specs:
+        questions.extend(_balance_questions(
+            round_results[day], sections, mcq_count + fill_count
+        ))
+        log.info(
+            "review_round_%s_seconds=%.3f",
+            day,
+            perf_counter() - round_started[day],
+        )
+
+    used_keys = set(diagnostic_keys)
+    unique_questions = []
+    for question in questions:
+        if _question_keys(question) & used_keys:
+            continue
+        unique_questions.append(question)
+        used_keys.update(_question_keys(question))
+        if question.get("source_kind") == "automatic":
+            automatic_fallback = True
+    if len(unique_questions) < total_count:
+        for section in sections:
+            unique_questions.extend(_fallback_mcq(
+                sections, total_count - len(unique_questions),
+                used_keys=used_keys, round_no=len(round_specs) + 1,
+            ))
+            unique_questions.extend(_fallback_fill_questions(
+                section, len(unique_questions) + 1,
+                total_count - len(unique_questions),
+                used_keys=used_keys, round_no=len(round_specs) + 1,
+            ))
+            if len(unique_questions) >= total_count:
+                break
     warning = (
         "Tài liệu không đủ nội dung để tạo thêm câu khác nhau"
-        if len(questions) < total_count else None
+        if len(unique_questions) < total_count else None
     )
-    return ReviewQuestionList(questions, warning=warning)
+    return ReviewQuestionList(
+        unique_questions[:total_count],
+        warning=warning,
+        automatic_fallback=automatic_fallback,
+    )
