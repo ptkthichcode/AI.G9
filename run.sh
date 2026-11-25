@@ -7,8 +7,16 @@ if [ ! -d .venv ]; then
 fi
 source .venv/bin/activate
 
+if ! command -v tesseract >/dev/null 2>&1; then
+  if command -v brew >/dev/null 2>&1; then
+    brew install tesseract tesseract-lang
+  else
+    echo "Cần cài Tesseract (brew install tesseract tesseract-lang) để đọc PDF scan." >&2
+  fi
+fi
+
 if [ ! -f .venv/.deps_ok ]; then
-  pip install -q -r requirements.txt -r frontend/requirements.txt
+  pip install -q -r requirements.txt
   pip install -q fastapi "uvicorn[standard]" motor pymongo python-multipart
   touch .venv/.deps_ok
 fi

@@ -986,6 +986,24 @@ html, body, .stApp,
     background-color: var(--surface) !important;
     color: var(--text) !important;
 }
+[data-testid="stPopoverBody"] {
+    background-color: var(--surface) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+}
+[data-testid="stPopoverBody"] [data-testid="stButton"] button {
+    background-color: var(--input-bg) !important;
+    border: 1px solid var(--border-strong) !important;
+    color: var(--text) !important;
+}
+[data-testid="stPopoverBody"] [data-testid="stButton"] button:hover:not(:disabled) {
+    border-color: var(--accent-border) !important;
+    background-color: var(--accent-soft) !important;
+}
+[data-testid="stPopoverBody"] [data-testid="stButton"] button:disabled {
+    background-color: var(--disabled-bg) !important;
+    color: var(--disabled-text) !important;
+}
 [data-testid="stExpander"] details,
 [data-testid="stExpander"] summary,
 [data-testid="stExpander"] [data-testid="stExpanderDetails"] {
@@ -2815,17 +2833,20 @@ elif st.session_state.step == "1_input":
         with st.container(border=True):
             st.markdown('<div class="asf-card-title">1. Nạp tài liệu, hạn cuối & quỹ thời gian</div>', unsafe_allow_html=True)
             st.caption("Đa định dạng")
-            uploaded = st.file_uploader(
+            uploaded_files = st.file_uploader(
                 "Tải tài liệu của bạn (.pdf, .docx, .txt, .md, .csv, .py, .json)",
                 type=["pdf", "docx", "txt", "md", "csv", "py", "json"],
                 key="study_uploaded_file",
+                accept_multiple_files=True,
                 disabled=diagnostic_locked,
             )
-            if uploaded and not diagnostic_locked:
+            uploaded = uploaded_files[0] if uploaded_files else None
+            if uploaded_files and not diagnostic_locked:
+                combined_name = " + ".join(f.name for f in uploaded_files)
                 previous_name = st.session_state.get("last_uploaded_name", "")
                 if not st.session_state.get("document_title_input") or st.session_state.get("document_title_input") == previous_name:
-                    st.session_state.document_title_input = uploaded.name
-                st.session_state.last_uploaded_name = uploaded.name
+                    st.session_state.document_title_input = combined_name
+                st.session_state.last_uploaded_name = combined_name
             st.text_input(
                 "Tên tài liệu / đề bài",
                 key="document_title_input",
@@ -3055,14 +3076,19 @@ elif st.session_state.step == "1_input":
                         st.session_state.get("draft_text_input", ""),
                     )
                     detected_name = detected_name or "Đề bài"
-                elif uploaded:
-                    detected_name = detected_name or uploaded.name
+                elif uploaded_files:
+                    detected_name = detected_name or " + ".join(f.name for f in uploaded_files)
                     try:
                         with tempfile.TemporaryDirectory() as temp_dir:
-                            path = os.path.join(temp_dir, os.path.basename(uploaded.name))
-                            with open(path, "wb") as file:
-                                file.write(uploaded.getvalue())
-                            result = gateway.parse_document(path)
+                            paths = []
+                            for index, item in enumerate(uploaded_files):
+                                file_dir = os.path.join(temp_dir, str(index))
+                                os.makedirs(file_dir, exist_ok=True)
+                                path = os.path.join(file_dir, os.path.basename(item.name))
+                                with open(path, "wb") as file:
+                                    file.write(item.getvalue())
+                                paths.append(path)
+                            result = gateway.parse_documents(paths)
                     except (OSError, ValueError):
                         result = {"error": "Không thể đọc tài liệu. Vui lòng kiểm tra file rồi thử lại."}
                 else:
@@ -3128,7 +3154,7 @@ elif st.session_state.step == "1_input":
                     chip_class = "asf-chip asf-chip-active" if is_done else "asf-chip"
                     chip_status = "Đã nắm vững" if is_done else "Cần học"
                     st.markdown(
-                        f'<div cilass="{chip_class}"><strong>{fmt_mono(index + 1)}</strong> '
+                        f'<div class="{chip_class}"><strong>{fmt_mono(index + 1)}</strong> '
                         f'{html.escape(str(section.get("title", ""))[:24])}<br>'
                         f'<span class="asf-caption">{fmt_mono(f"{int(section.get("duration", 0))} phút")} · {chip_status}</span></div>',
                         unsafe_allow_html=True,

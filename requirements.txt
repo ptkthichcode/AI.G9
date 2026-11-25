@@ -12,3 +12,6 @@ pydantic>=2.6
 python-multipart>=0.0.9
 requests>=2.31
 streamlit>=1.40
+pymupdf>=1.24
+pytesseract>=0.3.10
+streamlit-cookies-controller>=0.0.4

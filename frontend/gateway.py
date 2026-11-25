@@ -71,6 +71,56 @@ def parse_document(path):
     except OSError as error:
         return {"error": f"Không thể mở tài liệu: {error}"}
 
+def merge_roadmaps(named_results):
+    """Gộp roadmap của nhiều file; thêm tiền tố F<n>_ để id không trùng."""
+    sections = []
+    for file_index, (name, result) in enumerate(named_results, start=1):
+        prefix = f"F{file_index}_"
+        for section in result.get("sections", []):
+            merged = dict(section)
+            merged["id"] = prefix + str(merged.get("id") or "")
+            merged["source_file"] = name
+            quizzes = merged.get("quiz") or []
+            if isinstance(quizzes, dict):
+                quizzes = [quizzes]
+            new_quizzes = []
+            for quiz in quizzes:
+                quiz = dict(quiz)
+                if quiz.get("id"):
+                    quiz["id"] = prefix + str(quiz["id"])
+                quiz["section_id"] = merged["id"]
+                new_quizzes.append(quiz)
+            merged["quiz"] = new_quizzes
+            sections.append(merged)
+    names = [name for name, _ in named_results]
+    results = [result for _, result in named_results]
+    return {
+        "document_title": " + ".join(names),
+        "filename": " + ".join(names),
+        "page_count": sum(int(r.get("page_count") or 0) for r in results),
+        "pages_estimated": any(r.get("pages_estimated", True) for r in results),
+        "word_count": sum(int(r.get("word_count") or 0) for r in results),
+        "sections": sections,
+        "source": (
+            "fallback"
+            if any(r.get("source") == "fallback" for r in results)
+            else results[0].get("source", "llm")
+        ),
+    }
+
+
+def parse_documents(paths):
+    """Parse một hoặc nhiều file rồi gộp thành một roadmap."""
+    named_results = []
+    for path in paths:
+        result = parse_document(path)
+        name = Path(path).name
+        if result.get("error"):
+            return {"error": f"{name}: {result['error']}"}
+        named_results.append((name, result))
+    if len(named_results) == 1:
+        return named_results[0][1]
+    return merge_roadmaps(named_results)
 
 def parse_text(title, text):
     if not _backend_url():
