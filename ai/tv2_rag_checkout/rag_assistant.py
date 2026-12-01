@@ -4,8 +4,10 @@ rag_assistant.py - Trợ lý Tra cứu & Hướng dẫn tại chỗ (Màn hình 
 Luồng: guardrail đầu vào (chặn giải hộ) -> chunking -> truy hồi top-k (TF-IDF) -> mở rộng ngữ cảnh
        -> LLM (prompt lookup HOẶC guide) -> guardrail đầu ra (code/đáp án/quá nhiều bước, <= 80 từ) -> JSON.
 """
+import hashlib
+import json
 import math
-from collections import Counter
+from collections import Counter, OrderedDict
 from typing import Dict, List, Optional
 
 from ._llm import ask_llm
@@ -20,8 +22,34 @@ MIN_COVERAGE_ASSIGN = 0.12  # chế độ guide có kèm đề bài: truy hồi 
 _GUIDE_NOISE = {
     "huong", "dan", "lam", "bai", "cach", "giai", "buoc", "goi", "chi", "tung", "de", "cau", "tap", "bt",
     "dau", "tien", "tiep", "theo", "xu", "ly", "thuc", "hien", "hoan", "thanh", "giup", "ho", "viet",
-    "code", "sao", "neu", "sinh", "vien", "step", "how", "solve", "this", "assignment",
+    "code", "sao", "neu", "sinh", "vien", "step", "how", "solve", "this", "assignment", "hint",
+    "bat", "can",
 }
+
+# ---------------------------------------------------------------------
+# Cache chunk theo tài liệu: không cắt/làm sạch lại cho mỗi câu hỏi
+# ---------------------------------------------------------------------
+_CHUNK_CACHE: "OrderedDict[str, List[Dict]]" = OrderedDict()
+_CACHE_MAX = 32
+
+
+def clear_chunk_cache() -> None:
+    _CHUNK_CACHE.clear()
+
+
+def _get_chunks(sections: Optional[List[Dict]], doc_text: Optional[str], strategy: str) -> List[Dict]:
+    payload = (json.dumps(sections, ensure_ascii=False, sort_keys=True, default=str)
+               if sections else (doc_text or ""))
+    key = hashlib.md5(f"{strategy}|{bool(sections)}|{payload}".encode("utf-8")).hexdigest()
+    if key in _CHUNK_CACHE:
+        _CHUNK_CACHE.move_to_end(key)
+        return _CHUNK_CACHE[key]
+    chunks = (chunk_sections(sections, strategy=strategy) if sections
+              else chunk_text(doc_text or "", strategy=strategy))
+    _CHUNK_CACHE[key] = chunks
+    if len(_CHUNK_CACHE) > _CACHE_MAX:
+        _CHUNK_CACHE.popitem(last=False)
+    return chunks
 
 
 def _features(text: str) -> List[str]:
@@ -152,8 +180,7 @@ def answer_lookup(
     else:
         query, min_cov = question, MIN_COVERAGE
 
-    chunks = (chunk_sections(sections, strategy=strategy) if sections
-              else chunk_text(doc_text or "", strategy=strategy))
+    chunks = _get_chunks(sections, doc_text, strategy)
     top = rank_chunks(query, chunks, top_k)
     if not top:
         return no_info()
