@@ -141,6 +141,48 @@ def test_unconfirmed_goal_shows_three_selectable_cards(monkeypatch, tmp_path):
     rendered = "\n".join(element.value for element in app.markdown)
     assert len(re.findall(r'<div class="asf-tier-card(?:\s|")', rendered)) == 3
     assert "Xác nhận mục tiêu" in [button.label for button in app.button]
+    assert any(
+        slider.label.startswith("Quỹ thời gian rảnh mỗi ngày")
+        for slider in app.slider
+    )
+    app.slider[0].set_value(60).run()
+    assert not app.exception
+    assert app.session_state.daily_time_budget == 1
+
+
+def test_daily_study_budget_selector_is_not_on_step_one(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth_db, "DB_PATH", str(tmp_path / "step-one-budget.db"))
+    deadline = datetime.datetime.now() + datetime.timedelta(days=4)
+
+    app = _app_test("1_input", deadline, [], False)
+
+    assert not app.exception
+    assert "Quỹ thời gian rảnh mỗi ngày" not in [
+        slider.label for slider in app.slider
+    ]
+
+
+def test_daily_study_budget_can_be_changed_after_diagnostic(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(auth_db, "DB_PATH", str(tmp_path / "diagnostic-budget.db"))
+    deadline = datetime.datetime.now() + datetime.timedelta(days=4)
+
+    app = _app_test("2_feasibility", deadline, [], False)
+    app.session_state.sections[0]["diagnostic_result"] = {"correct": True}
+    app.run()
+
+    assert not app.exception, app.exception
+    budget_slider = next(
+        slider for slider in app.slider
+        if slider.label.startswith("Quỹ thời gian rảnh mỗi ngày")
+    )
+    assert budget_slider.max == 180
+    budget_slider.set_value(180).run()
+
+    assert not app.exception, app.exception
+    assert app.session_state.daily_time_budget == 3
+    assert app.session_state.daily_time_budget_minutes == 180
 
 
 def test_stale_saved_date_widgets_are_clamped_to_today(monkeypatch, tmp_path):
