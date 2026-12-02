@@ -27,156 +27,11 @@ st.set_page_config(
 )
 
 # ------------------------------------------------------------------------------
-# HỆ THỐNG GIAO DIỆN CHUẨN MỰC TỐI GIẢN (MINIMALIST DESIGN SYSTEM)
+# HỆ THỐNG GIAO DIỆN CALM MOMENTUM (PREMIUM FOCUS DASHBOARD)
 # ------------------------------------------------------------------------------
-st.markdown("""<style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
-* { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; }
-
-/* Tiêu đề trang chính */
-.main-banner {
-    background: #0F172A;
-    border: 1px solid #1E293B;
-    padding: 24px 28px;
-    border-radius: 12px;
-    color: #FFFFFF;
-    margin-bottom: 24px;
-}
-.main-title {
-    font-size: 22px;
-    font-weight: 700;
-    letter-spacing: -0.3px;
-    margin: 0;
-    color: #F8FAFC;
-}
-.main-desc {
-    font-size: 13px;
-    color: #94A3B8;
-    margin-top: 4px;
-    line-height: 1.5;
-}
-
-/* User Card Sidebar */
-.user-info-box {
-    background: #F8FAFC;
-    border: 1px solid #E2E8F0;
-    border-radius: 10px;
-    padding: 12px 14px;
-    margin-bottom: 14px;
-}
-.user-name {
-    font-weight: 700;
-    font-size: 13px;
-    color: #0F172A;
-}
-.user-role {
-    font-size: 11px;
-    color: #64748B;
-    margin-top: 2px;
-}
-
-/* Chuỗi học tập tối giản (Không Emoji) */
-.streak-pill-active {
-    background: #F0FDF4;
-    border: 1px solid #86EFAC;
-    color: #166534;
-    padding: 6px 14px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.3px;
-    display: inline-block;
-    text-transform: uppercase;
-}
-.streak-pill-zero {
-    background: #F8FAFC;
-    border: 1px solid #E2E8F0;
-    color: #64748B;
-    padding: 6px 14px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 600;
-    display: inline-block;
-}
-.streak-pill-dead {
-    background: #FEF2F2;
-    border: 1px solid #FCA5A5;
-    color: #991B1B;
-    padding: 6px 14px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 700;
-    display: inline-block;
-}
-
-/* Thẻ Mục tiêu */
-.tier-box {
-    border-radius: 12px;
-    padding: 20px;
-    background: #FFFFFF;
-    border: 1px solid #E2E8F0;
-    height: 100%;
-}
-.tier-box-active {
-    border: 2px solid #2563EB !important;
-    background: #F8FAFC !important;
-}
-.tier-box-locked {
-    background: #F8FAFC !important;
-    border: 1px dashed #CBD5E1 !important;
-    color: #94A3B8 !important;
-}
-
-/* Huy hiệu trạng thái */
-.tag {
-    padding: 3px 8px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 600;
-    display: inline-block;
-}
-.tag-hard { background: #FEF2F2; color: #991B1B; border: 1px solid #FEE2E2; }
-.tag-med { background: #FFFBEB; color: #92400E; border: 1px solid #FEF3C7; }
-.tag-easy { background: #F0FDF4; color: #166534; border: 1px solid #DCFCE7; }
-
-/* Thẻ công việc */
-.task-card {
-    background: #FFFFFF;
-    border: 1px solid #E2E8F0;
-    border-left: 4px solid #3B82F6;
-    border-radius: 8px;
-    padding: 16px;
-    margin-bottom: 12px;
-}
-.task-card-done {
-    background: #F0FDF4;
-    border: 1px solid #DCFCE7;
-    border-left: 4px solid #10B981;
-    border-radius: 8px;
-    padding: 16px;
-    margin-bottom: 12px;
-}
-.task-card-dead {
-    background: #F8FAFC;
-    border: 1px solid #E2E8F0;
-    border-left: 4px solid #EF4444;
-    border-radius: 8px;
-    padding: 16px;
-    margin-bottom: 12px;
-    color: #64748B;
-}
-
-/* Đồng hồ số */
-.timer-text {
-    font-size: 52px;
-    font-weight: 800;
-    text-align: center;
-    color: #0F172A;
-    letter-spacing: -1px;
-    margin: 12px 0;
-    font-variant-numeric: tabular-nums;
-}
-</style>""", unsafe_allow_html=True)
+styles_path = os.path.join(os.path.dirname(__file__), "styles.css")
+with open(styles_path, "r", encoding="utf-8") as styles_file:
+    st.markdown(f"<style>{styles_file.read()}</style>", unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
 # QUẢN LÝ PHIÊN NGƯỜI DÙNG
@@ -204,18 +59,32 @@ def persist_current_user_state():
 # ==============================================================================
 if st.session_state.current_user is None:
     st.markdown("""
-    <div style="text-align:center; margin-top:30px; margin-bottom:24px;">
-        <h2 style="color:#0F172A; font-weight:800; margin-bottom:4px; letter-spacing:-0.5px;">PlanPulse AI</h2>
-        <p style="color:#64748B; font-size:14px;">Hệ thống lập lịch thích ứng và chống trì hoãn học tập</p>
+    <div class="auth-hero">
+        <div class="auth-brand-lockup">
+            <div class="auth-brand-mark" aria-hidden="true">P</div>
+            <h1 class="auth-title">PlanPulse AI</h1>
+        </div>
+        <p class="auth-subtitle">Biến mục tiêu học tập thành một nhịp làm việc rõ ràng, vừa sức và có thể duy trì.</p>
+        <div class="auth-value-row" role="list" aria-label="Các khả năng chính">
+            <span role="listitem">Lộ trình thích ứng</span>
+            <span role="listitem">Không gian tập trung</span>
+            <span role="listitem">Theo dõi tiến độ</span>
+        </div>
     </div>
     """, unsafe_allow_html=True)
 
     _, c_auth, _ = st.columns([1, 1.1, 1])
     with c_auth:
         with st.container(border=True):
-            tab_login, tab_register = st.tabs(["Đăng Nhập", "Đăng Ký Tài Khoản"])
+            tab_login, tab_register = st.tabs(["Đăng nhập", "Đăng ký tài khoản"])
             
             with tab_login:
+                st.markdown("""
+                <div class="auth-panel-intro">
+                    <h2 class="auth-panel-title">Chào mừng bạn trở lại</h2>
+                    <div class="auth-panel-copy">Đăng nhập để tiếp tục lộ trình và nhịp tập trung đang dang dở.</div>
+                </div>
+                """, unsafe_allow_html=True)
                 with st.form("login_form"):
                     login_username = st.text_input("Tên đăng nhập:", placeholder="Nhập tên đăng nhập...")
                     login_password = st.text_input("Mật khẩu:", type="password", placeholder="Nhập mật khẩu...")
@@ -243,6 +112,12 @@ if st.session_state.current_user is None:
                             st.error(res)
 
             with tab_register:
+                st.markdown("""
+                <div class="auth-panel-intro">
+                    <h2 class="auth-panel-title">Bắt đầu với một kế hoạch vừa sức</h2>
+                    <div class="auth-panel-copy">Tạo tài khoản để lưu mục tiêu, tiến độ và lịch học cá nhân.</div>
+                </div>
+                """, unsafe_allow_html=True)
                 with st.form("register_form"):
                     reg_fullname = st.text_input("Họ và tên:", placeholder="Nhập họ và tên...")
                     reg_username = st.text_input("Tên đăng nhập mới:", placeholder="Tên tài khoản không dấu...")
@@ -290,20 +165,61 @@ if "diagnostic_questions" not in st.session_state:
 
 def get_streak_badge_html():
     if st.session_state.simulated_overdue:
-        return '<span class="streak-pill-dead">Chuỗi gián đoạn: 0 ngày</span>'
+        return """
+        <div class="streak-card is-interrupted">
+            <div class="streak-card-header">
+                <span class="streak-card-label">Nhịp tập trung</span>
+                <span class="streak-card-status">Gián đoạn</span>
+            </div>
+            <div class="streak-card-value">0 ngày</div>
+            <div class="streak-card-meta">Sẵn sàng bắt đầu lại chuỗi học tập.</div>
+        </div>
+        """
     elif st.session_state.streak_lit and st.session_state.streak_days > 0:
         if st.session_state.streak_days == 1:
-            return '<span class="streak-pill-active">Ngày 1: Thắp chuỗi</span>'
+            return """
+            <div class="streak-card is-active">
+                <div class="streak-card-header">
+                    <span class="streak-card-label">Nhịp tập trung</span>
+                    <span class="streak-card-status">Đang duy trì</span>
+                </div>
+                <div class="streak-card-value">1 ngày</div>
+                <div class="streak-card-meta">Ngày đầu tiên của chuỗi kỷ luật.</div>
+            </div>
+            """
         else:
-            return f'<span class="streak-pill-active">Chuỗi kỷ luật: {st.session_state.streak_days} ngày liên tiếp</span>'
+            return f"""
+            <div class="streak-card is-active">
+                <div class="streak-card-header">
+                    <span class="streak-card-label">Nhịp tập trung</span>
+                    <span class="streak-card-status">Đang duy trì</span>
+                </div>
+                <div class="streak-card-value">{st.session_state.streak_days} ngày</div>
+                <div class="streak-card-meta">Chuỗi kỷ luật học tập liên tiếp.</div>
+            </div>
+            """
     else:
-        return '<span class="streak-pill-zero">Chuỗi học tập: 0 ngày</span>'
+        return """
+        <div class="streak-card">
+            <div class="streak-card-header">
+                <span class="streak-card-label">Nhịp tập trung</span>
+                <span class="streak-card-status">Chưa bắt đầu</span>
+            </div>
+            <div class="streak-card-value">0 ngày</div>
+            <div class="streak-card-meta">Hoàn thành nghiệm thu để bắt đầu chuỗi.</div>
+        </div>
+        """
 
 def render_banner(title, description):
     st.markdown(f"""
     <div class="main-banner">
-        <div class="main-title">{title}</div>
-        <div class="main-desc">{description}</div>
+        <div class="main-banner-copy">
+            <h1 class="main-title">{title}</h1>
+            <p class="main-desc">{description}</p>
+        </div>
+        <div class="main-banner-orbit" aria-hidden="true">
+            <span></span><span></span><span></span>
+        </div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -312,31 +228,18 @@ def render_banner(title, description):
 # ------------------------------------------------------------------------------
 with st.sidebar:
     st.markdown("""
-    <div style="font-weight:800; font-size:18px; color:#0F172A; margin-bottom:12px; letter-spacing:-0.3px;">
-        PlanPulse AI
+    <div class="sidebar-brand">
+        <div class="sidebar-brand-mark" aria-hidden="true">P</div>
+        <div class="sidebar-brand-copy">
+            <div class="sidebar-brand-name">PlanPulse AI</div>
+            <div class="sidebar-brand-tagline">Tập trung có kế hoạch</div>
+        </div>
     </div>
     """, unsafe_allow_html=True)
     
     current_u = st.session_state.current_user
     is_admin = (current_u.get("role") == "admin")
     role_label = "Quản trị viên" if is_admin else "Học viên"
-    
-    st.markdown(f"""
-    <div class="user-info-box">
-        <div class="user-name">{current_u['full_name']}</div>
-        <div class="user-role">@{current_u['username']} • {role_label}</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown(get_streak_badge_html(), unsafe_allow_html=True)
-    st.write("")
-
-    if st.button("Đăng xuất", use_container_width=True):
-        persist_current_user_state()
-        st.session_state.current_user = None
-        st.rerun()
-
-    st.write("---")
 
     nav_options = {
         "1_input": "1. Đánh giá ban đầu",
@@ -347,6 +250,14 @@ with st.sidebar:
     
     if is_admin:
         nav_options["admin_portal"] = "Quản trị hệ thống"
+        st.markdown('<div class="sidebar-admin-enabled" aria-hidden="true"></div>', unsafe_allow_html=True)
+
+    st.markdown("""
+    <div class="sidebar-section-heading">
+        <span>Lộ trình học</span>
+        <span class="sidebar-section-count">4 bước</span>
+    </div>
+    """, unsafe_allow_html=True)
 
     if st.session_state.step not in nav_options:
         st.session_state.step = "1_input"
@@ -363,12 +274,32 @@ with st.sidebar:
         persist_current_user_state()
         st.rerun()
 
+    st.markdown('<div class="sidebar-utility-divider"><span>Tiến độ</span></div>', unsafe_allow_html=True)
+    st.markdown(get_streak_badge_html(), unsafe_allow_html=True)
+
+    st.markdown(f"""
+    <div class="user-info-box">
+        <div class="user-avatar" aria-hidden="true">{current_u['full_name'][:1].upper()}</div>
+        <div class="user-copy">
+            <div class="user-name">{current_u['full_name']}</div>
+            <div class="user-role">@{current_u['username']}</div>
+        </div>
+        <span class="user-role-badge">{role_label}</span>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown('<div class="sidebar-footer-divider"></div>', unsafe_allow_html=True)
+    if st.button("Đăng xuất", use_container_width=True):
+        persist_current_user_state()
+        st.session_state.current_user = None
+        st.rerun()
+
 
 # ==============================================================================
 # TRANG QUẢN TRỊ HỆ THỐNG (CHỈ DÀNH CHO ADMIN)
 # ==============================================================================
 if st.session_state.step == "admin_portal" and is_admin:
-    render_banner("Quản Trị Hệ Thống", "Kiểm soát tài khoản người dùng, giám sát tiến độ và dọn dẹp dữ liệu học tập.")
+    render_banner("Quản trị hệ thống", "Kiểm soát tài khoản người dùng, giám sát tiến độ và dọn dẹp dữ liệu học tập.")
 
     all_users = get_all_users_for_admin()
     total_u = len(all_users)
@@ -381,8 +312,13 @@ if st.session_state.step == "admin_portal" and is_admin:
     m3.metric("Bị gián đoạn 24h", f"{dead_streak_count}")
     m4.metric("Tỷ lệ tuân thủ", f"{(active_streak_count/total_u*100 if total_u>0 else 0):.0f}%")
 
-    st.write("---")
-    st.markdown("#### Danh sách tài khoản trong cơ sở dữ liệu")
+    st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+    st.markdown("""
+    <div class="section-heading">
+        <h2 class="section-title">Danh sách tài khoản</h2>
+        <div class="section-description">Theo dõi trạng thái học tập và quyền truy cập của từng người dùng.</div>
+    </div>
+    """, unsafe_allow_html=True)
     
     for u in all_users:
         u_streak = u.get("streak_days") or 0
@@ -392,14 +328,33 @@ if st.session_state.step == "admin_portal" and is_admin:
         status_text = "Gián đoạn 24h" if is_dead else (f"Chuỗi: {u_streak} ngày" if u_streak > 0 else "0 ngày")
         
         with st.container(border=True):
+            st.markdown('<div class="admin-user-row-marker" aria-hidden="true"></div>', unsafe_allow_html=True)
             cu1, cu2, cu3, cu4 = st.columns([2, 1.5, 1.5, 1])
             with cu1:
-                st.markdown(f"**{u['full_name']}** (`@{u['username']}`)")
-                st.caption(f"ID #{u['id']} • Ngày tạo: {u['created_at']} • Quyền: {u['role']}")
+                st.markdown(f"""
+                <div class="admin-user-identity">
+                    <div class="admin-user-avatar" aria-hidden="true">{u['full_name'][:1].upper()}</div>
+                    <div>
+                        <div class="admin-user-name">{u['full_name']}</div>
+                        <div class="admin-user-meta">@{u['username']} · ID #{u['id']}</div>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+                st.caption(f"Ngày tạo: {u['created_at']} • Quyền: {u['role']}")
             with cu2:
-                st.write(f"Trạng thái: **{status_text}**")
+                st.markdown(f"""
+                <div class="admin-detail">
+                    <span>Trạng thái học tập</span>
+                    <strong>{status_text}</strong>
+                </div>
+                """, unsafe_allow_html=True)
             with cu3:
-                st.write(f"Mục tiêu: `{u_tier}`")
+                st.markdown(f"""
+                <div class="admin-detail">
+                    <span>Mục tiêu hiện tại</span>
+                    <strong>{u_tier}</strong>
+                </div>
+                """, unsafe_allow_html=True)
             with cu4:
                 if u["username"] != "admin":
                     if st.button("Xóa tài khoản", key=f"del_u_{u['id']}", use_container_width=True):
@@ -413,12 +368,22 @@ if st.session_state.step == "admin_portal" and is_admin:
                 else:
                     st.caption("Quản trị gốc")
 
-    st.write("---")
-    st.markdown("#### Công cụ kiểm thử & Dọn dẹp dữ liệu")
+    st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+    st.markdown("""
+    <div class="section-heading">
+        <h2 class="section-title">Công cụ quản trị dữ liệu</h2>
+        <div class="section-description">Các thao tác kiểm thử và dọn dẹp có ảnh hưởng trực tiếp đến dữ liệu người dùng.</div>
+    </div>
+    """, unsafe_allow_html=True)
     
     c_ad1, c_ad2 = st.columns(2)
     with c_ad1:
-        st.markdown("**Kiểm thử cơ chế gián đoạn 24h:**")
+        st.markdown("""
+        <div class="admin-tool-heading">
+            <h3 class="admin-tool-title">Mô phỏng quãng nghỉ 24 giờ</h3>
+            <div class="admin-tool-copy">Kiểm tra cách lộ trình phản hồi khi một nhiệm vụ chưa được nghiệm thu.</div>
+        </div>
+        """, unsafe_allow_html=True)
         if st.button("Kích hoạt trạng thái quá hạn 24h cho tài khoản hiện tại", use_container_width=True):
             st.session_state.simulated_overdue = True
             st.session_state.streak_lit = False
@@ -430,7 +395,12 @@ if st.session_state.step == "admin_portal" and is_admin:
             st.success("Đã kích hoạt trạng thái quá hạn. Chuyển sang Bước 4 để xem cơ chế thích ứng.")
             
     with c_ad2:
-        st.markdown("**Dọn dẹp tài khoản thử nghiệm:**")
+        st.markdown("""
+        <div class="admin-tool-heading danger-zone-marker">
+            <h3 class="admin-tool-title">Dọn dẹp tài khoản thử nghiệm</h3>
+            <div class="admin-tool-copy">Thao tác không thể hoàn tác và chỉ giữ lại tài khoản quản trị gốc.</div>
+        </div>
+        """, unsafe_allow_html=True)
         if st.button("Xóa sạch toàn bộ tài khoản học viên (Giữ lại Admin)", type="primary", use_container_width=True):
             ok, msg = reset_all_test_data_by_admin()
             if ok:
@@ -443,12 +413,17 @@ if st.session_state.step == "admin_portal" and is_admin:
 # BƯỚC 1: ĐÁNH GIÁ ĐẦU VÀO & BÓC TÁCH TRI THỨC
 # ==============================================================================
 elif st.session_state.step == "1_input":
-    render_banner("Đánh Giá Ban Đầu & Bóc Tách Khối Lượng", "Hệ thống phân tích tài liệu học tập, bóc tách cấu trúc và kiểm tra kiến thức để loại trừ các phần đã nắm vững.")
+    render_banner("Đánh giá ban đầu & bóc tách khối lượng", "Hệ thống phân tích tài liệu học tập, bóc tách cấu trúc và kiểm tra kiến thức để loại trừ các phần đã nắm vững.")
 
     c_left, c_right = st.columns([1.1, 1], gap="large")
 
     with c_left:
-        st.markdown("#### 1. Thiết lập kế hoạch")
+        st.markdown("""
+        <div class="section-heading is-compact">
+            <h2 class="section-title">1. Thiết lập kế hoạch</h2>
+            <div class="section-description">Chọn cách học, thời hạn và quỹ thời gian thực tế của bạn.</div>
+        </div>
+        """, unsafe_allow_html=True)
         
         mode_choice = st.segmented_control(
             "Hình thức học tập:",
@@ -466,7 +441,7 @@ elif st.session_state.step == "1_input":
             index=1
         )
 
-        st.markdown("##### Tài liệu học tập")
+        st.markdown('<div class="field-group-title">Tài liệu học tập</div>', unsafe_allow_html=True)
         uploaded = st.file_uploader("Tải tài liệu định dạng PDF, Word hoặc Text:", type=["pdf", "docx", "txt", "md"])
         if uploaded:
             st.success(f"Đã nạp file: {uploaded.name} ({uploaded.size // 1024} KB)")
@@ -488,8 +463,12 @@ elif st.session_state.step == "1_input":
         persist_current_user_state()
 
     with c_right:
-        st.markdown("#### 2. Bản đồ cấu trúc học tập (Knowledge Map)")
-        st.caption("Các học phần được bóc tách độc lập kèm thời lượng đọc hiểu ước tính:")
+        st.markdown("""
+        <div class="section-heading is-compact">
+            <h2 class="section-title">2. Bản đồ cấu trúc học tập</h2>
+            <div class="section-description">Các học phần được bóc tách độc lập cùng độ khó và thời lượng ước tính.</div>
+        </div>
+        """, unsafe_allow_html=True)
 
         total_mins = sum(s["duration"] for s in st.session_state.sections)
         rem_mins = sum(s["duration"] for s in st.session_state.sections if not s["deducted"])
@@ -499,13 +478,14 @@ elif st.session_state.step == "1_input":
             is_done = sec["deducted"]
 
             st.markdown(f"""
-            <div style="background:{'#F8FAFC' if is_done else '#FFFFFF'}; border:1px solid {'#E2E8F0'}; border-radius:8px; padding:12px 14px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-                <div>
-                    <div style="font-weight:600; font-size:13px; color:{'#94A3B8; text-decoration:line-through;' if is_done else '#0F172A;'}">
-                        {sec['title']}
-                    </div>
-                    <div style="font-size:11px; color:#64748B; margin-top:2px;">
+            <div class="knowledge-card {'is-deducted' if is_done else ''}">
+                <div class="knowledge-leading">
+                    <span class="knowledge-index">{sec['id']}</span>
+                    <div>
+                    <div class="knowledge-title">{sec['title']}</div>
+                    <div class="knowledge-meta">
                         {sec['pages']} • Thời lượng: {sec['duration']} phút {'(Đã khấu trừ)' if is_done else ''}
+                    </div>
                     </div>
                 </div>
                 <span class="tag {tag_class}">{sec['difficulty']}</span>
@@ -516,7 +496,7 @@ elif st.session_state.step == "1_input":
         m1.metric("Tổng thời lượng lý thuyết", f"{total_mins} phút")
         m2.metric("Thời lượng cần học", f"{rem_mins} phút", delta=f"-{total_mins - rem_mins} phút đã khấu trừ" if total_mins > rem_mins else None)
 
-    st.write("---")
+    st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
 
     if "Mới bắt đầu" in st.session_state.study_status:
         st.info("Chế độ học từ đầu: Giữ nguyên 100% tài liệu để xây dựng nền tảng vững chắc.")
@@ -525,13 +505,22 @@ elif st.session_state.step == "1_input":
             persist_current_user_state()
             st.rerun()
     else:
-        st.markdown("#### Bài kiểm tra chẩn đoán đầu vào")
-        st.write("Trả lời các câu hỏi dưới đây để hệ thống tự động khấu trừ những phần kiến thức bạn đã nắm vững:")
+        st.markdown("""
+        <div class="section-heading">
+            <h2 class="section-title">Bài kiểm tra chẩn đoán đầu vào</h2>
+            <div class="section-description">Trả lời ba câu hỏi để khấu trừ chính xác những phần kiến thức bạn đã nắm vững.</div>
+        </div>
+        """, unsafe_allow_html=True)
 
         with st.form("quiz_form"):
             user_answers = {}
             for q in st.session_state.diagnostic_questions:
-                st.markdown(f"**Câu {q['id']}:** {q['q']}")
+                st.markdown(f"""
+                <div class="quiz-prompt">
+                    <span>Câu {q['id']}</span>
+                    <strong>{q['q']}</strong>
+                </div>
+                """, unsafe_allow_html=True)
                 user_answers[q["id"]] = st.radio(
                     f"Đáp án câu {q['id']}:",
                     range(len(q["options"])),
@@ -562,7 +551,7 @@ elif st.session_state.step == "1_input":
 # BƯỚC 2: PHÂN TÍCH TẢI NHẬN THỨC & LỰA CHỌN MỤC TIÊU
 # ==============================================================================
 elif st.session_state.step == "2_feasibility":
-    render_banner("Phân Tích Cổng Khả Thi & Xác Định Mục Tiêu", "So sánh thời lượng học tối thiểu với quỹ thời gian thực tế để thiết lập mục tiêu vừa sức, tránh quá tải.")
+    render_banner("Phân tích tính khả thi & xác định mục tiêu", "So sánh thời lượng học tối thiểu với quỹ thời gian thực tế để thiết lập mục tiêu vừa sức, tránh quá tải.")
 
     days_left = max(1, (st.session_state.deadline_date - datetime.date.today()).days)
     T_avail = days_left * st.session_state.daily_time_budget * 60
@@ -581,7 +570,7 @@ elif st.session_state.step == "2_feasibility":
         delta_color="inverse" if is_locked else "normal"
     )
 
-    st.write("---")
+    st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
 
     if is_locked:
         st.error(f"""
@@ -591,7 +580,12 @@ elif st.session_state.step == "2_feasibility":
     else:
         st.success("Điều kiện khả thi đạt chuẩn: Quỹ thời gian đáp ứng tốt tất cả các gói mục tiêu.")
 
-    st.markdown("#### Lựa chọn gói mục tiêu học tập")
+    st.markdown("""
+    <div class="section-heading">
+        <h2 class="section-title">Lựa chọn mức mục tiêu</h2>
+        <div class="section-description">Chọn mức phù hợp với quỹ thời gian và kết quả bạn muốn đạt được.</div>
+    </div>
+    """, unsafe_allow_html=True)
 
     t1, t2, t3 = st.columns(3, gap="medium")
 
@@ -600,11 +594,14 @@ elif st.session_state.step == "2_feasibility":
         if is_locked:
             st.markdown(f"""
             <div class="tier-box tier-box-locked">
-                <span class="tag tag-hard">ĐÃ KHÓA</span>
-                <h4 style="margin:8px 0; color:#94A3B8;">Mức 1: Xuất Sắc (A / A+)</h4>
-                <p style="font-size:12px; line-height:1.4;">Yêu cầu tối thiểu {T_min} phút. Quỹ thời gian hiện tại không đáp ứng an toàn.</p>
-                <hr style="border-color:#E2E8F0;">
-                <ul style="font-size:12px; padding-left:16px;">
+                <div class="tier-heading-row">
+                    <span class="tier-level">Mức 1</span>
+                    <span class="tag tag-hard">ĐÃ KHÓA</span>
+                </div>
+                <h4>Mức 1: Xuất Sắc (A / A+)</h4>
+                <p>Yêu cầu tối thiểu {T_min} phút. Quỹ thời gian hiện tại không đáp ứng an toàn.</p>
+                <hr>
+                <ul>
                     <li>100% nội dung lý thuyết và chứng minh</li>
                     <li>Làm toàn bộ bài tập nâng cao</li>
                     <li>Lịch ôn ngắt quãng</li>
@@ -616,11 +613,14 @@ elif st.session_state.step == "2_feasibility":
             is_active = (st.session_state.target_tier == "tier_1")
             st.markdown(f"""
             <div class="tier-box {'tier-box-active' if is_active else ''}">
-                <span class="tag tag-easy">KHẢ THI</span>
-                <h4 style="margin:8px 0; color:#0F172A;">Mức 1: Xuất Sắc (A / A+)</h4>
-                <p style="font-size:12px; color:#475569; line-height:1.4;">Làm chủ kiến thức toàn diện, hướng tới điểm số tối đa.</p>
-                <hr style="border-color:#E2E8F0;">
-                <ul style="font-size:12px; color:#334155; padding-left:16px;">
+                <div class="tier-heading-row">
+                    <span class="tier-level">Mức 1</span>
+                    <span class="tag tag-easy">KHẢ THI</span>
+                </div>
+                <h4>Mức 1: Xuất Sắc (A / A+)</h4>
+                <p>Làm chủ kiến thức toàn diện, hướng tới điểm số tối đa.</p>
+                <hr>
+                <ul>
                     <li>100% nội dung lý thuyết và bài tập</li>
                     <li>Ôn tập chuyên sâu các phần nâng cao</li>
                     <li>Thời lượng: 2 - 3 giờ mỗi ngày</li>
@@ -637,11 +637,14 @@ elif st.session_state.step == "2_feasibility":
         is_active = (st.session_state.target_tier == "tier_2")
         st.markdown(f"""
         <div class="tier-box {'tier-box-active' if is_active else ''}">
-            <span class="tag tag-med">KHUYẾN NGHỊ</span>
-            <h4 style="margin:8px 0; color:#0F172A;">Mức 2: Tối Ưu (B / Khá - Giỏi)</h4>
-            <p style="font-size:12px; color:#475569; line-height:1.4;">Áp dụng nguyên lý Pareto: Dành 70% thời gian cho kiến thức trọng tâm.</p>
-            <hr style="border-color:#E2E8F0;">
-            <ul style="font-size:12px; color:#334155; padding-left:16px;">
+            <div class="tier-heading-row">
+                <span class="tier-level">Mức 2</span>
+                <span class="tag tag-med">KHUYẾN NGHỊ</span>
+            </div>
+            <h4>Mức 2: Tối Ưu (B / Khá - Giỏi)</h4>
+            <p>Áp dụng nguyên lý Pareto: Dành 70% thời gian cho kiến thức trọng tâm.</p>
+            <hr>
+            <ul>
                 <li>Tập trung vào phần chiếm 70% điểm thi</li>
                 <li>Lược bỏ các chứng minh toán phức tạp</li>
                 <li>Tiến độ: 45 - 60 phút mỗi ngày</li>
@@ -658,11 +661,14 @@ elif st.session_state.step == "2_feasibility":
         is_active = (st.session_state.target_tier == "tier_3")
         st.markdown(f"""
         <div class="tier-box {'tier-box-active' if is_active else ''}">
-            <span class="tag tag-easy">CƠ BẢN</span>
-            <h4 style="margin:8px 0; color:#0F172A;">Mức 3: Cơ Bản (Đạt Yêu Cầu)</h4>
-            <p style="font-size:12px; color:#475569; line-height:1.4;">Giải pháp khi quỹ thời gian hạn chế, đảm bảo nắm chắc các khái niệm cốt lõi.</p>
-            <hr style="border-color:#E2E8F0;">
-            <ul style="font-size:12px; color:#334155; padding-left:16px;">
+            <div class="tier-heading-row">
+                <span class="tier-level">Mức 3</span>
+                <span class="tag tag-easy">CƠ BẢN</span>
+            </div>
+            <h4>Mức 3: Cơ Bản (Đạt Yêu Cầu)</h4>
+            <p>Giải pháp khi quỹ thời gian hạn chế, đảm bảo nắm chắc các khái niệm cốt lõi.</p>
+            <hr>
+            <ul>
                 <li>Khung khái niệm và công thức cô đọng</li>
                 <li>Lộ trình tinh gọn: 25 - 35 phút mỗi ngày</li>
                 <li>Đảm bảo đạt chuẩn đầu ra học phần</li>
@@ -674,7 +680,7 @@ elif st.session_state.step == "2_feasibility":
             persist_current_user_state()
             st.rerun()
 
-    st.write("---")
+    st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
     c_back, c_forward = st.columns([1, 1])
     with c_back:
         if st.button("Quay lại đánh giá"):
@@ -692,36 +698,46 @@ elif st.session_state.step == "2_feasibility":
 # BƯỚC 3: KHÔNG GIAN HỌC TẬP TẬP TRUNG
 # ==============================================================================
 elif st.session_state.step == "3_workspace":
-    render_banner("Không Gian Học Tập Tập Trung", "Xem lộ trình trong ngày, sử dụng đồng hồ tập trung và tra cứu thuật ngữ trực tiếp mà không cần mở tab mới.")
+    render_banner("Không gian học tập tập trung", "Xem lộ trình trong ngày, sử dụng đồng hồ tập trung và tra cứu thuật ngữ trực tiếp mà không cần mở tab mới.")
 
     col_tasks, col_tools = st.columns([1.1, 0.9], gap="large")
 
     with col_tasks:
-        st.markdown("#### Kế hoạch học tập theo ngày")
+        st.markdown("""
+        <div class="section-heading is-compact">
+            <h2 class="section-title">Kế hoạch học tập theo ngày</h2>
+            <div class="section-description">Tập trung vào một phạm vi rõ ràng cho từng phiên học.</div>
+        </div>
+        """, unsafe_allow_html=True)
         
         for task in st.session_state.schedule:
             status = task.get("status", "pending")
             if status == "dead":
                 card_class = "task-card-dead"
+                status_class = "task-status is-dead"
                 status_label = "Quá hạn 24 giờ - Cần tái cấu trúc"
             elif status == "completed":
                 card_class = "task-card-done"
+                status_class = "task-status is-completed"
                 status_label = "Đã hoàn thành & xác thực"
             else:
                 card_class = "task-card"
+                status_class = "task-status"
                 status_label = f"Nhiệm vụ {task['date'].lower()}"
 
             st.markdown(f"""
             <div class="{card_class}">
-                <div style="font-size:11px; font-weight:700; text-transform:uppercase; color:{'#DC2626' if status=='dead' else ('#166534' if status=='completed' else '#2563EB')};">
-                    {status_label}
+                <div class="task-card-header">
+                    <div class="{status_class}">{status_label}</div>
+                    <div class="task-duration">{task['duration']} phút</div>
                 </div>
-                <div style="font-size:15px; font-weight:700; margin:4px 0; color:#0F172A;">{task['title']}</div>
-                <div style="font-size:12px; color:#475569; margin-bottom:6px;">
-                    Phạm vi: {task['pages']} • Thời lượng: {task['duration']} phút
+                <div class="task-title">{task['title']}</div>
+                <div class="task-meta">
+                    Phạm vi học: {task['pages']}
                 </div>
-                <div style="font-size:12px; color:#334155; line-height:1.4;">
-                    <strong>Trọng tâm:</strong> {task['focus']}
+                <div class="task-focus">
+                    <span>Trọng tâm</span>
+                    <strong>{task['focus']}</strong>
                 </div>
             </div>
             """, unsafe_allow_html=True)
@@ -733,10 +749,20 @@ elif st.session_state.step == "3_workspace":
             st.rerun()
 
     with col_tools:
-        st.markdown("#### Đồng hồ tập trung 25 phút")
+        st.markdown("""
+        <div class="section-heading is-compact">
+            <h2 class="section-title">Đồng hồ tập trung 25 phút</h2>
+            <div class="section-description">Một phiên ngắn, đủ rõ để bắt đầu ngay.</div>
+        </div>
+        """, unsafe_allow_html=True)
         with st.container(border=True):
-            st.markdown('<div class="timer-text">25:00</div>', unsafe_allow_html=True)
-            st.caption("<div style='text-align:center;'>Chu kỳ: 25 phút làm việc sâu + 5 phút nghỉ ngơi ngắn.</div>", unsafe_allow_html=True)
+            st.markdown("""
+            <div class="timer-shell">
+                <div class="timer-state">Sẵn sàng tập trung</div>
+                <div class="timer-text">25:00</div>
+            </div>
+            """, unsafe_allow_html=True)
+            st.markdown("<div class='timer-caption'>Chu kỳ: 25 phút làm việc sâu + 5 phút nghỉ ngơi ngắn.</div>", unsafe_allow_html=True)
             
             p_cols = st.columns(3)
             with p_cols[0]:
@@ -756,8 +782,12 @@ elif st.session_state.step == "3_workspace":
                 status_msg.success("Hoàn thành chu kỳ 25 phút.")
 
         st.write("")
-        st.markdown("#### Tra cứu thuật ngữ tại chỗ")
-        st.caption("Trích xuất định nghĩa cô đọng dưới 80 từ từ giáo trình:")
+        st.markdown("""
+        <div class="section-heading is-compact glossary-heading">
+            <h2 class="section-title">Tra cứu thuật ngữ tại chỗ</h2>
+            <div class="section-description">Xem định nghĩa cô đọng mà không rời khỏi phiên học.</div>
+        </div>
+        """, unsafe_allow_html=True)
 
         query_term = st.text_input("Nhập từ khóa (Ví dụ: ReLU, Backpropagation, Overfitting, Gradient):", placeholder="Gõ từ khóa...")
         
@@ -774,7 +804,7 @@ elif st.session_state.step == "3_workspace":
             for key, desc in definitions.items():
                 if key in q_clean:
                     st.markdown(f"""
-                    <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-left:3px solid #2563EB; border-radius:6px; padding:12px; margin-top:8px; font-size:13px; color:#334155; line-height:1.5;">
+                    <div class="definition-card">
                         <strong>Định nghĩa:</strong> {desc}
                     </div>
                     """, unsafe_allow_html=True)
@@ -782,7 +812,7 @@ elif st.session_state.step == "3_workspace":
                     break
             if not found:
                 st.markdown(f"""
-                <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-left:3px solid #64748B; border-radius:6px; padding:12px; margin-top:8px; font-size:13px; color:#334155;">
+                <div class="definition-card is-muted">
                     <strong>{query_term}:</strong> Khái niệm học thuật được đề cập trong tài liệu môn học.
                 </div>
                 """, unsafe_allow_html=True)
@@ -792,17 +822,17 @@ elif st.session_state.step == "3_workspace":
 # BƯỚC 4: NGHIỆM THU KỶ LUẬT & TÁI LẬP LỊCH THÍCH ỨNG
 # ==============================================================================
 elif st.session_state.step == "4_discipline":
-    render_banner("Nghiệm Thu Kỷ Luật & Lộ Trình Thích Ứng", "Xác thực việc hoàn thành nhiệm vụ để duy trì chuỗi học tập. Tự động tính toán lại lộ trình khi phát hiện gián đoạn.")
+    render_banner("Nghiệm thu & lộ trình thích ứng", "Xác thực việc hoàn thành nhiệm vụ để duy trì chuỗi học tập. Tự động tính toán lại lộ trình khi phát hiện gián đoạn.")
 
     has_dead_tasks = any(t.get("status") == "dead" for t in st.session_state.schedule)
 
     # TRƯỜNG HỢP GIÁN ĐOẠN 24H
     if has_dead_tasks or st.session_state.simulated_overdue:
         st.markdown("""
-        <div style="background:#FEF2F2; border:1px solid #FCA5A5; border-radius:10px; padding:18px; margin-bottom:20px;">
-            <div style="font-weight:700; color:#991B1B; font-size:15px;">Phát hiện gián đoạn học tập quá 24 giờ</div>
-            <div style="font-size:13px; color:#7F1D1D; margin-top:4px;">
-                Nhiệm vụ Ngày 1 chưa được nghiệm thu đúng hạn. Toàn bộ lộ trình cũ đã được đóng băng để tránh dồn ép công việc. Chuỗi kỷ luật trở về 0 ngày.
+        <div class="discipline-alert">
+            <div class="discipline-alert-title">Lộ trình cần một nhịp khởi động lại</div>
+            <div class="discipline-alert-body">
+                Nhiệm vụ Ngày 1 chưa được nghiệm thu trong 24 giờ. Hệ thống đã tạm dừng lộ trình cũ để tránh dồn việc và đưa chuỗi học tập về 0 ngày.
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -810,24 +840,35 @@ elif st.session_state.step == "4_discipline":
         col_f, col_a = st.columns([1, 1], gap="large")
 
         with col_f:
-            st.markdown("#### Nhiệm vụ bị đóng băng")
+            st.markdown("""
+            <div class="section-heading is-compact">
+                <h2 class="section-title">Nhiệm vụ đang tạm dừng</h2>
+                <div class="section-description">Giữ nguyên phạm vi cũ để bạn dễ đối chiếu trước khi tái lập lịch.</div>
+            </div>
+            """, unsafe_allow_html=True)
             for t in st.session_state.schedule:
                 if t.get("status") == "dead":
                     st.markdown(f"""
                     <div class="task-card-dead">
-                        <div style="font-weight:700; color:#991B1B; font-size:14px;">{t['title']}</div>
-                        <div style="font-size:12px; margin-top:3px;">Phạm vi: {t['pages']} • Trạng thái: Đã đóng băng</div>
+                        <div class="task-dead-title">{t['title']}</div>
+                        <div class="task-dead-meta">Phạm vi: {t['pages']} • Trạng thái: Đã đóng băng</div>
                     </div>
                     """, unsafe_allow_html=True)
 
         with col_a:
-            st.markdown("#### Giải pháp thích ứng của hệ thống")
-            st.write("Để tránh quá tải khi tiếp tục, hệ thống sẽ tự động:")
             st.markdown("""
-            - Điều chỉnh mục tiêu về mức an toàn (Mức 3 - Cơ bản).
-            - Tinh gọn 40% nội dung nâng cao, tập trung hoàn toàn vào phần cốt lõi.
-            - Cho phép bắt đầu lại chuỗi học tập ngay sau buổi học tiếp theo.
-            """)
+            <div class="section-heading is-compact">
+                <h2 class="section-title">Phương án quay lại an toàn</h2>
+                <div class="section-description">Hệ thống giảm tải để bạn tiếp tục mà không phải bù dồn.</div>
+            </div>
+            """, unsafe_allow_html=True)
+            st.markdown("""
+            <div class="adaptive-list">
+                <div><span>1</span><p>Điều chỉnh mục tiêu về mức an toàn (Mức 3 - Cơ bản).</p></div>
+                <div><span>2</span><p>Tinh gọn 40% nội dung nâng cao, tập trung vào phần cốt lõi.</p></div>
+                <div><span>3</span><p>Cho phép bắt đầu lại chuỗi học tập sau buổi học tiếp theo.</p></div>
+            </div>
+            """, unsafe_allow_html=True)
 
             if st.button("Kích hoạt tái lập lịch thích ứng", type="primary", use_container_width=True):
                 for t in st.session_state.schedule:
@@ -850,11 +891,21 @@ elif st.session_state.step == "4_discipline":
         task_today = st.session_state.schedule[0]
 
         with st.container(border=True):
-            st.markdown(f"**Nhiệm vụ cần nghiệm thu:** `{task_today['title']}` ({task_today['pages']})")
+            st.markdown(f"""
+            <div class="checkout-summary">
+                <span>Nhiệm vụ cần nghiệm thu</span>
+                <strong>{task_today['title']}</strong>
+                <p>{task_today['pages']} · Hoàn thành câu hỏi kiểm tra để xác nhận phiên học.</p>
+            </div>
+            """, unsafe_allow_html=True)
             
             with st.form("checkout_verification"):
-                st.markdown("**Câu hỏi kiểm tra kiến thức:**")
-                st.write("Nếu khởi tạo tất cả các trọng số W bằng 0 trong mạng nơ-ron nhiều tầng, hiện tượng gì sẽ xảy ra?")
+                st.markdown("""
+                <div class="quiz-prompt checkout-prompt">
+                    <span>Câu hỏi xác thực</span>
+                    <strong>Nếu khởi tạo tất cả các trọng số W bằng 0 trong mạng nơ-ron nhiều tầng, hiện tượng gì sẽ xảy ra?</strong>
+                </div>
+                """, unsafe_allow_html=True)
 
                 ans_user = st.radio(
                     "Chọn đáp án chính xác:",
@@ -887,8 +938,9 @@ elif st.session_state.step == "4_discipline":
             label = "Ngày 1: Thắp chuỗi thành công" if st.session_state.streak_days == 1 else f"Chuỗi kỷ luật: {st.session_state.streak_days} ngày liên tiếp"
             st.markdown(f"""
             <div class="task-card-done">
-                <div style="font-weight:700; color:#166534; font-size:14px;">{label}</div>
-                <div style="font-size:12px; color:#15803D; margin-top:2px;">Đã hoàn thành bài học hôm nay. Dữ liệu đã được lưu trữ vĩnh viễn.</div>
+                <div class="completion-status">Đã xác thực</div>
+                <div class="completion-title">{label}</div>
+                <div class="completion-meta">Bài học hôm nay đã hoàn thành và tiến độ đã được lưu.</div>
             </div>
             """, unsafe_allow_html=True)
             
