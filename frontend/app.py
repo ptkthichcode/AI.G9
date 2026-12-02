@@ -418,6 +418,9 @@ div[class*="st-key-hourglass_reset"] button {
     border: 1px solid var(--border); background: var(--surface); border-radius: 10px;
     padding: 9px 10px; height: 100%; color: var(--text-secondary); font-size: 12px;
 }
+.asf-roadmap-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.asf-roadmap-title { flex: 1 1 240px; color: var(--text-primary); font-weight: 700; }
+.asf-roadmap-meta { flex: 0 0 auto; }
 .asf-chip-active { border-color: var(--accent); background: var(--accent-soft); }
 .asf-timeline { border-left: 2px solid var(--accent-border); padding-left: 16px; }
 .asf-section-title { font-size: 15px; font-weight: 700; color: var(--text-primary); }
@@ -2963,65 +2966,6 @@ elif st.session_state.step == "1_input":
                     f'{fmt_mono(f"{hours_left:.1f} giờ")}</div>',
                     unsafe_allow_html=True,
                 )
-            plan_records = list_plans(
-                st.session_state.current_user,
-                db_path=auth_db_module.DB_PATH,
-            )
-            active_plan_id = st.session_state.get("active_plan_id")
-            quota_max = max_quota_for(
-                plan_records,
-                selected_start_date,
-                selected_deadline_date,
-                exclude_plan_id=active_plan_id,
-            )
-            quota_validation_error = None
-            today_used = daily_load(
-                plan_records,
-                plan_state["today"],
-                exclude_plan_id=active_plan_id,
-            )
-            st.markdown(
-                f'<div class="asf-caption mono">Hôm nay đã dùng '
-                f'{fmt_mono(f"{today_used}/{MAX_DAILY_MINUTES_ALL_PLANS}")} phút '
-                f'cho mọi kế hoạch</div>',
-                unsafe_allow_html=True,
-            )
-            if quota_max < 15:
-                selected_budget_minutes = 0
-                quota_validation_error = (
-                    "Khoảng ngày đã chọn không còn đủ quỹ tối thiểu 15 phút."
-                )
-                ui_alert(
-                    "danger",
-                    "Không còn đủ quỹ tối thiểu 15 phút trong khoảng ngày đã chọn. "
-                    "Hãy đổi ngày, giảm quỹ của kế hoạch khác hoặc xóa kế hoạch.",
-                )
-            else:
-                budget_default = min(90, quota_max)
-                current_budget = int(
-                    st.session_state.get("budget_minutes_ui", budget_default)
-                )
-                if (
-                    not diagnostic_locked
-                    and (current_budget < 15 or current_budget > quota_max)
-                ):
-                    st.session_state.budget_minutes_ui = max(
-                        15, min(quota_max // 15 * 15, budget_default)
-                    )
-                selected_budget_minutes = st.slider(
-                    "Quỹ thời gian rảnh mỗi ngày (15 – 180 phút)",
-                    min_value=15,
-                    max_value=quota_max,
-                    step=15,
-                    format="%d phút",
-                    key="budget_minutes_ui",
-                    disabled=diagnostic_locked,
-                )
-                st.markdown(
-                    fmt_mono(f"{selected_budget_minutes} phút/ngày"),
-                    unsafe_allow_html=True,
-                )
-
             status_labels = ["Mới học (0%)", "Học tiếp", "Ôn lại lỗ hổng"]
             selected_status = st.segmented_control(
                 "Trạng thái học tập",
@@ -3052,16 +2996,10 @@ elif st.session_state.step == "1_input":
                 )
 
             scan_disabled = bool(
-                diagnostic_locked
-                or date_validation_error
-                or quota_validation_error
+                diagnostic_locked or date_validation_error
             )
             if scan_disabled and not diagnostic_locked:
-                st.caption(
-                    date_validation_error
-                    or quota_validation_error
-                    or "Không thể quét tài liệu khi mục 1 đang khóa."
-                )
+                st.caption(date_validation_error or "Không thể quét tài liệu khi mục 1 đang khóa.")
             if st.button(
                 "Quét tài liệu & dựng roadmap",
                 type="primary",
@@ -3147,18 +3085,19 @@ elif st.session_state.step == "1_input":
             )
             st.divider()
             st.markdown("**Sơ đồ chặng kiến thức**")
-            chip_cols = st.columns(max(1, len(st.session_state.sections)), gap="small")
-            for index, (column, section) in enumerate(zip(chip_cols, st.session_state.sections)):
-                with column:
-                    is_done = bool(section.get("deducted"))
-                    chip_class = "asf-chip asf-chip-active" if is_done else "asf-chip"
-                    chip_status = "Đã nắm vững" if is_done else "Cần học"
-                    st.markdown(
-                        f'<div class="{chip_class}"><strong>{fmt_mono(index + 1)}</strong> '
-                        f'{html.escape(str(section.get("title", ""))[:24])}<br>'
-                        f'<span class="asf-caption">{fmt_mono(f"{int(section.get("duration", 0))} phút")} · {chip_status}</span></div>',
-                        unsafe_allow_html=True,
-                    )
+            for index, section in enumerate(st.session_state.sections):
+                is_done = bool(section.get("deducted"))
+                chip_class = "asf-chip asf-chip-active" if is_done else "asf-chip"
+                chip_status = "Đã nắm vững" if is_done else "Cần học"
+                st.markdown(
+                    f'<div class="{chip_class} asf-roadmap-row">'
+                    f'<strong>{fmt_mono(index + 1)}</strong>'
+                    f'<span class="asf-roadmap-title">{html.escape(str(section.get("title", "")))}</span>'
+                    f'<span class="asf-caption asf-roadmap-meta">'
+                    f'{fmt_mono(f"{int(section.get("duration", 0))} phút")} · {chip_status}'
+                    f'</span></div>',
+                    unsafe_allow_html=True,
+                )
             if not st.session_state.sections:
                 ui_alert("info", "Tải tài liệu hoặc nhập nội dung để dựng roadmap kiến thức.")
 
@@ -3236,8 +3175,7 @@ elif st.session_state.step == "1_input":
             footer_cols = st.columns([2, 1])
             with footer_cols[0]:
                 st.markdown(
-                    f'**Cần học:** {fmt_mono(f"{remaining_minutes} phút")} · '
-                    f'**Quỹ thời gian:** {fmt_mono(f"{daily_minutes} phút/ngày")}',
+                    f'**Cần học:** {fmt_mono(f"{remaining_minutes} phút")}',
                     unsafe_allow_html=True,
                 )
             with footer_cols[1]:
@@ -3252,7 +3190,6 @@ elif st.session_state.step == "1_input":
                     use_container_width=True,
                     disabled=bool(
                         date_validation_error
-                        or quota_validation_error
                         or diagnostic_pending
                     ),
                 ):
@@ -3265,21 +3202,19 @@ elif st.session_state.step == "1_input":
                     )
 
     if not diagnostic_locked and (
-        st.session_state.daily_time_budget != selected_budget_minutes / 60
-        or st.session_state.deadline_date != selected_deadline_date
+        st.session_state.deadline_date != selected_deadline_date
         or st.session_state.deadline_time != selected_deadline_time
-    ) and not date_validation_error and not quota_validation_error:
-        st.session_state.daily_time_budget = selected_budget_minutes / 60
+    ) and not date_validation_error:
         st.session_state.deadline_date = selected_deadline_date
         st.session_state.deadline_time = selected_deadline_time
         st.session_state.plan_confirmed = False
         st.session_state.schedule = []
         persist_current_user_state()
         st.rerun()
-    if not diagnostic_locked and (
-        st.session_state.start_date != selected_start_date
+    if (
+        not diagnostic_locked
+        and st.session_state.start_date != selected_start_date
         and not date_validation_error
-        and not quota_validation_error
     ):
         st.session_state.start_date = selected_start_date
         if st.session_state.plan_confirmed:
@@ -3297,6 +3232,69 @@ elif st.session_state.step == "2_feasibility":
     if not sections:
         ui_alert("info", "Chưa có roadmap. Quay lại Bước 1 để nạp tài liệu và quét xong trước khi chọn mục tiêu.")
     else:
+        plan_records = list_plans(
+            st.session_state.current_user,
+            db_path=auth_db_module.DB_PATH,
+        )
+        active_plan_id = st.session_state.get("active_plan_id")
+        quota_max = max_quota_for(
+            plan_records,
+            st.session_state.start_date,
+            st.session_state.deadline_date,
+            exclude_plan_id=active_plan_id,
+        )
+        today_used = daily_load(
+            plan_records,
+            plan_state["today"],
+            exclude_plan_id=active_plan_id,
+        )
+        st.markdown("### Quỹ thời gian học tập")
+        st.markdown(
+            f'<div class="asf-caption mono">Hôm nay đã dùng '
+            f'{fmt_mono(f"{today_used}/{MAX_DAILY_MINUTES_ALL_PLANS}")} phút '
+            f'cho mọi kế hoạch</div>',
+            unsafe_allow_html=True,
+        )
+        quota_validation_error = None
+        if quota_max < 15:
+            selected_budget_minutes = 0
+            quota_validation_error = (
+                "Khoảng ngày đã chọn không còn đủ quỹ tối thiểu 15 phút."
+            )
+            ui_alert(
+                "danger",
+                "Không còn đủ quỹ tối thiểu 15 phút trong khoảng ngày đã chọn. "
+                "Hãy đổi ngày, giảm quỹ của kế hoạch khác hoặc xóa kế hoạch.",
+            )
+        else:
+            budget_default = min(90, quota_max)
+            current_budget = int(
+                st.session_state.get("budget_minutes_ui", budget_default)
+            )
+            if current_budget < 15 or current_budget > quota_max:
+                st.session_state.budget_minutes_ui = max(
+                    15, min(quota_max // 15 * 15, budget_default)
+                )
+            selected_budget_minutes = st.slider(
+                "Quỹ thời gian rảnh mỗi ngày (15 – 180 phút)",
+                min_value=15,
+                max_value=quota_max,
+                step=15,
+                format="%d phút",
+                key="budget_minutes_ui",
+            )
+            st.markdown(
+                fmt_mono(f"{selected_budget_minutes} phút/ngày"),
+                unsafe_allow_html=True,
+            )
+            if st.session_state.daily_time_budget != selected_budget_minutes / 60:
+                st.session_state.daily_time_budget = selected_budget_minutes / 60
+                st.session_state.daily_time_budget_minutes = selected_budget_minutes
+                st.session_state.plan_confirmed = False
+                st.session_state.schedule = []
+                persist_current_user_state()
+                st.rerun()
+
         st.markdown(
             f'<div class="asf-feasibility-summary">Bắt đầu: '
             f'{fmt_mono(st.session_state.start_date.strftime("%d/%m/%Y"))} · Hạn cuối: '
@@ -3389,7 +3387,7 @@ elif st.session_state.step == "2_feasibility":
                 "Xác nhận mục tiêu",
                 type="primary",
                 use_container_width=True,
-                disabled=selected_locked,
+                disabled=selected_locked or bool(quota_validation_error),
                 key="confirm_study_goal",
             ):
                 handler_started = perf_counter()
