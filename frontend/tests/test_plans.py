@@ -97,15 +97,24 @@ def test_switching_active_plan_restores_each_plan_state(monkeypatch, tmp_path):
     assert restored["step"] == "3_workspace"
 
 
-def test_admin_delete_removes_plans(monkeypatch, tmp_path):
+def test_admin_delete_preserves_plans_and_restore_recovers_access(monkeypatch, tmp_path):
     user = _setup(monkeypatch, tmp_path)
     plans.create_plan(user, "Khác", db_path=auth_db.DB_PATH)
+    token = auth_db.create_auth_session(user["id"])
     ok, _ = auth_db.delete_user_by_admin(user["id"])
     assert ok
     conn = auth_db.get_connection()
-    assert conn.execute("SELECT COUNT(*) FROM plans WHERE user_id = ?", (user["id"],)).fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM active_plans WHERE user_id = ?", (user["id"],)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM plans WHERE user_id = ?", (user["id"],)).fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM active_plans WHERE user_id = ?", (user["id"],)).fetchone()[0] == 1
     conn.close()
+    assert auth_db.login_user("planner", "secret1")[0] is False
+    assert auth_db.get_user_by_session(token) is None
+    assert any(item["id"] == user["id"] for item in auth_db.get_deleted_users_for_admin())
+
+    ok, _ = auth_db.restore_user_by_admin(user["id"])
+    assert ok
+    assert auth_db.login_user("planner", "secret1")[0] is True
+    assert all(item["id"] != user["id"] for item in auth_db.get_deleted_users_for_admin())
 
 
 def test_daily_quota_boundaries_and_non_overlapping_ranges():

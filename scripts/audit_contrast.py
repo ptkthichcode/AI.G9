@@ -5,6 +5,7 @@ import argparse
 import datetime
 import os
 import pathlib
+import secrets
 import sys
 import time
 import urllib.error
@@ -154,17 +155,17 @@ def _ensure_app(url):
         return False
 
 
-def _prepare_audit_user():
+def _prepare_audit_user(password):
     import sqlite3
     from core.schedule_logic import current_study_date
     from frontend import auth_db
 
     auth_db.init_db()
     username = f"contrast_audit_{os.getpid()}"
-    ok, result = auth_db.register_user(username, "audit-password", "Contrast Audit")
+    ok, result = auth_db.register_user(username, password, "Contrast Audit")
     if not ok:
         raise RuntimeError(f"Could not create temporary audit user: {result}")
-    ok, user = auth_db.login_user(username, "audit-password")
+    ok, user = auth_db.login_user(username, password)
     today = current_study_date()
     sections = [{
         "id": "SEC_AUDIT",
@@ -349,8 +350,8 @@ def main():
         username = args.username
         password = args.password
         if not username:
-            username, database_path = _prepare_audit_user()
-            password = "audit-password"
+            password = secrets.token_urlsafe(24)
+            username, database_path = _prepare_audit_user(password)
         failures = run_audit(args.url, username, password)
         write_report(failures, pathlib.Path(args.output), args.baseline)
     except (PlaywrightTimeoutError, OSError, RuntimeError) as error:

@@ -42,7 +42,8 @@ from frontend.auth_db import (
     init_db, register_user, login_user,
     load_user_data, save_user_data,
     create_auth_session, get_user_by_session, revoke_auth_session,
-    get_all_users_for_admin, delete_user_by_admin, reset_all_test_data_by_admin
+    get_all_users_for_admin, get_deleted_users_for_admin,
+    delete_user_by_admin, restore_user_by_admin, reset_all_test_data_by_admin
 )
 from core.adapters import difficulty_to_display, normalize_quiz
 from frontend import gateway, auth_db as auth_db_module
@@ -97,6 +98,7 @@ from frontend.checkout_logic import (
     reschedule_after_overdue,
     update_streak_after_checkout,
 )
+from ai.llm_client import set_runtime_provider
 
 # Khởi tạo cơ sở dữ liệu SQLite cục bộ
 init_db()
@@ -136,34 +138,34 @@ def ui_alert(kind, text):
 
 THEME_PALETTES = {
     "light": {
-        "bg": "#F8FAFC", "page-bg": "#F8FAFC",
-        "surface": "#FFFFFF", "surface-2": "#F1F5F9", "surface-muted": "#F1F5F9",
-        "input-bg": "#FFFFFF", "border": "#CBD5E1", "border-strong": "#94A3B8",
-        "text": "#0F172A", "text-primary": "#0F172A", "text-secondary": "#334155",
-        "text-muted": "#475569", "text-subtle": "#475569",
-        "accent": "#4F46E5", "accent-strong": "#4338CA", "accent-soft": "#EEF2FF",
-        "accent-border": "#A5B4FC", "accent-hover": "#3730A3", "on-accent": "#FFFFFF",
-        "success": "#166534", "success-soft": "#F0FDF4", "success-border": "#86EFAC",
-        "warning": "#92400E", "warning-soft": "#FFFBEB", "warning-border": "#FCD34D",
-        "danger": "#991B1B", "danger-soft": "#FEF2F2", "danger-border": "#FCA5A5",
-        "info": "#1D4ED8", "info-soft": "#EFF6FF", "info-border": "#93C5FD",
-        "code-bg": "#0F172A", "code-text": "#E2E8F0",
-        "disabled-bg": "#E2E8F0", "disabled-text": "#334155",
+        "bg": "#F7F8FC", "page-bg": "#F7F8FC",
+        "surface": "#FFFFFF", "surface-2": "#EEF2F8", "surface-muted": "#F2F5FA",
+        "input-bg": "#FFFFFF", "border": "#CFD8E7", "border-strong": "#AEBBD0",
+        "text": "#13233F", "text-primary": "#13233F", "text-secondary": "#43536B",
+        "text-muted": "#52627A", "text-subtle": "#52627A",
+        "accent": "#3157D5", "accent-strong": "#2447B6", "accent-soft": "#EEF2FF",
+        "accent-border": "#9FB0E9", "accent-hover": "#2447B6", "on-accent": "#FFFFFF",
+        "success": "#13715B", "success-soft": "#EAF7F3", "success-border": "#8BC7B8",
+        "warning": "#7A5815", "warning-soft": "#FFF7DE", "warning-border": "#E5C365",
+        "danger": "#A93647", "danger-soft": "#FFF0F2", "danger-border": "#E6A4AE",
+        "info": "#3157D5", "info-soft": "#EEF2FF", "info-border": "#9FB0E9",
+        "code-bg": "#13233F", "code-text": "#EAF0FA",
+        "disabled-bg": "#DFE6F1", "disabled-text": "#52627A",
     },
     "dark": {
-        "bg": "#0B1220", "page-bg": "#0B1220",
-        "surface": "#172235", "surface-2": "#202D42", "surface-muted": "#202D42",
-        "input-bg": "#111C2E", "border": "#52647E", "border-strong": "#64748B",
-        "text": "#F1F5F9", "text-primary": "#F1F5F9", "text-secondary": "#E2E8F0",
-        "text-muted": "#CBD5E1", "text-subtle": "#CBD5E1",
-        "accent": "#4338CA", "accent-strong": "#C7D2FE", "accent-soft": "#252B55",
-        "accent-border": "#818CF8", "accent-hover": "#3730A3", "on-accent": "#FFFFFF",
-        "success": "#86EFAC", "success-soft": "#17362F", "success-border": "#34775A",
-        "warning": "#FCD34D", "warning-soft": "#3A2D1C", "warning-border": "#8A682A",
-        "danger": "#FDA4AF", "danger-soft": "#3B202B", "danger-border": "#85414D",
-        "info": "#93C5FD", "info-soft": "#1D304B", "info-border": "#4D7FB8",
-        "code-bg": "#080D16", "code-text": "#E2E8F0",
-        "disabled-bg": "#263449", "disabled-text": "#E2E8F0",
+        "bg": "#0D1628", "page-bg": "#0D1628",
+        "surface": "#14223A", "surface-2": "#1B2A45", "surface-muted": "#1A2942",
+        "input-bg": "#101C31", "border": "#344A68", "border-strong": "#506887",
+        "text": "#F2F6FC", "text-primary": "#F2F6FC", "text-secondary": "#D7E0ED",
+        "text-muted": "#AEBBD0", "text-subtle": "#AEBBD0",
+        "accent": "#6D8FFF", "accent-strong": "#AFC0FF", "accent-soft": "#202F59",
+        "accent-border": "#607DD7", "accent-hover": "#5878E6", "on-accent": "#091226",
+        "success": "#7DD6BC", "success-soft": "#173C37", "success-border": "#39796B",
+        "warning": "#F1CE72", "warning-soft": "#3A301B", "warning-border": "#8D7430",
+        "danger": "#FFADB8", "danger-soft": "#40212B", "danger-border": "#914959",
+        "info": "#9BB2FF", "info-soft": "#202F59", "info-border": "#607DD7",
+        "code-bg": "#091226", "code-text": "#EAF0FA",
+        "disabled-bg": "#263752", "disabled-text": "#B8C4D6",
     },
 }
 _active_palette = THEME_PALETTES["dark" if st.session_state.get("dark_mode", False) else "light"]
@@ -1119,6 +1121,388 @@ html, body, .stApp,
     -webkit-text-fill-color: var(--disabled-text) !important;
     opacity: 1 !important;
 }
+
+/* Streamlit >= 1.57 renders segmented controls as stButtonGroup. Keep both
+   test ids so normal, selected and locked choices remain readable in either
+   theme and across supported Streamlit patch versions. */
+:is([data-testid="stSegmentedControl"], [data-testid="stButtonGroup"])
+[role="radio"][data-variant="segmented_control"] {
+    background: var(--surface) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text) !important;
+    opacity: 1 !important;
+}
+:is([data-testid="stSegmentedControl"], [data-testid="stButtonGroup"])
+[role="radio"][data-variant="segmented_control"] * {
+    color: inherit !important;
+    -webkit-text-fill-color: currentColor !important;
+}
+:is([data-testid="stSegmentedControl"], [data-testid="stButtonGroup"])
+[role="radio"][data-variant="segmented_control"]:is(:disabled, [data-disabled="true"], [aria-disabled="true"]):not([aria-checked="true"]) {
+    background: var(--disabled-bg) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--disabled-text) !important;
+}
+:is([data-testid="stSegmentedControl"], [data-testid="stButtonGroup"])
+[role="radio"][data-variant="segmented_control"]:is([aria-checked="true"], [data-selected="true"]) {
+    background: var(--accent) !important;
+    border-color: var(--accent) !important;
+    color: var(--on-accent) !important;
+}
+[data-testid="stDateInputField"],
+[data-testid="stTimeInputTimeDisplay"] {
+    background: var(--input-bg) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text) !important;
+}
+[data-testid="stDateInputField"][data-disabled="true"],
+[data-testid="stTimeInputTimeDisplay"][data-disabled="true"] {
+    background: var(--disabled-bg) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--disabled-text) !important;
+    opacity: 1 !important;
+}
+:is([data-testid="stDateInputField"], [data-testid="stTimeInputTimeDisplay"])
+:is([role="group"], [role="spinbutton"], span, button, svg) {
+    color: inherit !important;
+    fill: currentColor !important;
+    -webkit-text-fill-color: currentColor !important;
+    opacity: 1 !important;
+}
+[data-testid="stDateInputField"] [data-testid="stDateInputCalendarButton"] {
+    background: transparent !important;
+    border-color: transparent !important;
+}
+
+/* Campus Grid visual system ------------------------------------------------- */
+::selection { background: var(--accent); color: var(--on-accent); }
+* { scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: var(--border-strong); border: 3px solid transparent; background-clip: padding-box; }
+input, textarea { caret-color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent-border) !important; outline-offset: 3px !important; }
+a { color: var(--accent-strong); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+
+[data-testid="stMainBlockContainer"] {
+    max-width: 1480px;
+    padding: 4.5rem 2.75rem 3.5rem;
+}
+.st-key-app_brand_row {
+    position: relative;
+    isolation: isolate;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 18px 0 16px;
+    background-color: #13233F !important;
+    background-image:
+        linear-gradient(rgba(174, 187, 208, 0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(174, 187, 208, 0.055) 1px, transparent 1px);
+    background-size: 34px 34px;
+    box-shadow: 0 0 0 100vmax #13233F;
+    clip-path: inset(0 -100vmax);
+    border-bottom: 1px solid #334867;
+    color: var(--code-text);
+}
+.st-key-app_brand_row [data-testid="stHorizontalBlock"] { align-items: center; }
+.asf-brand-lockup {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 54px;
+}
+.asf-brand-mark {
+    display: grid;
+    place-items: center;
+    flex: 0 0 50px;
+    width: 50px;
+    height: 50px;
+    color: #FFFFFF;
+    background: #3157D5;
+    border: 1px solid #7897FF;
+    border-radius: 10px;
+    box-shadow: 0 10px 24px rgba(4, 16, 38, 0.28);
+}
+.asf-brand-mark svg { width: 30px; height: 30px; }
+.asf-brand-copy { min-width: 0; padding-top: 1px; }
+.asf-brand-title {
+    color: #FFFFFF !important;
+    font-size: clamp(1.3rem, 2vw, 1.65rem);
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+}
+.asf-brand-subtitle {
+    margin-top: 4px;
+    color: #AEBBD0 !important;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.st-key-app_brand_row .st-key-account_popover button,
+.st-key-app_brand_row .st-key-llm_provider_popover button {
+    min-height: 42px;
+    background: #1C2E4B !important;
+    border: 1px solid #425878 !important;
+    border-radius: 8px !important;
+    color: #F5F8FD !important;
+    box-shadow: none !important;
+}
+.st-key-app_brand_row .st-key-account_popover button:hover,
+.st-key-app_brand_row .st-key-llm_provider_popover button:hover {
+    background: #263A59 !important;
+    border-color: #7E96B8 !important;
+}
+.st-key-app_brand_row .st-key-account_popover button *,
+.st-key-app_brand_row .st-key-llm_provider_popover button * { color: inherit !important; }
+body [data-testid="stAppViewContainer"] [data-testid="stMain"]
+.st-key-app_brand_row :is(.st-key-account_popover, .st-key-llm_provider_popover)
+button :is([data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] *) {
+    color: #F8FAFF !important;
+    -webkit-text-fill-color: #F8FAFF !important;
+    opacity: 1 !important;
+}
+body [data-testid="stAppViewContainer"] [data-testid="stMain"]
+.st-key-app_brand_row :is(.st-key-account_popover, .st-key-llm_provider_popover)
+button :is([data-testid="stIconMaterial"], svg) {
+    color: #DCE6F5 !important;
+    fill: currentColor !important;
+    opacity: 1 !important;
+}
+
+.st-key-app_navigation {
+    position: relative;
+    isolation: isolate;
+    width: auto;
+    max-width: none;
+    margin: 0 0 24px;
+    padding: 10px 0 14px;
+    background: #13233F !important;
+    box-shadow: 0 0 0 100vmax #13233F;
+    clip-path: inset(0 -100vmax -5px);
+    border: 0;
+    border-bottom: 5px solid var(--accent);
+}
+.st-key-app_navigation [data-testid="stHorizontalBlock"] { gap: 10px; }
+.st-key-app_navigation button {
+    min-height: 40px;
+    border-radius: 7px !important;
+    font-size: 0.78rem;
+    letter-spacing: -0.01em;
+}
+body [data-testid="stAppViewContainer"] [data-testid="stMain"]
+.st-key-app_navigation [data-testid="stButton"] button[kind="secondary"] {
+    background: transparent !important;
+    border-color: #425878 !important;
+    color: #C8D3E3 !important;
+}
+.st-key-app_navigation button[kind="secondary"] * { color: inherit !important; }
+body [data-testid="stAppViewContainer"] [data-testid="stMain"]
+.st-key-app_navigation button[kind="secondary"]
+[data-testid="stMarkdownContainer"] :is(p, span) {
+    color: #C8D3E3 !important;
+    -webkit-text-fill-color: #C8D3E3 !important;
+    opacity: 1 !important;
+}
+body [data-testid="stAppViewContainer"] [data-testid="stMain"]
+.st-key-app_navigation [data-testid="stButton"] button[kind="secondary"]:hover:not(:disabled) {
+    background: #2A4164 !important;
+    border-color: #A9BBDA !important;
+    color: #FFFFFF !important;
+    -webkit-text-fill-color: #FFFFFF !important;
+}
+.st-key-app_navigation button[kind="secondary"]:hover:not(:disabled) * {
+    color: #FFFFFF !important;
+    -webkit-text-fill-color: #FFFFFF !important;
+    opacity: 1 !important;
+}
+body [data-testid="stAppViewContainer"] [data-testid="stMain"]
+.st-key-app_navigation button[kind="secondary"]:hover:not(:disabled)
+[data-testid="stMarkdownContainer"] :is(p, span) {
+    color: #FFFFFF !important;
+    -webkit-text-fill-color: #FFFFFF !important;
+}
+body [data-testid="stAppViewContainer"] [data-testid="stMain"]
+.st-key-app_navigation [data-testid="stButton"] button[kind="primary"] {
+    background: var(--accent) !important;
+    border-color: var(--accent) !important;
+    color: var(--on-accent) !important;
+    box-shadow: 0 7px 18px rgba(20, 45, 110, 0.25);
+}
+
+.asf-status {
+    display: inline-flex;
+    max-width: 100%;
+    margin: 0 8px 10px 0;
+    padding: 7px 10px;
+    background: var(--surface) !important;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-muted);
+    font-size: 0.73rem;
+    line-height: 1.35;
+}
+.st-key-asf_step_hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    margin: 10px 0 32px;
+    padding: clamp(24px, 4vw, 44px);
+    background-color: var(--accent-soft);
+    background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 48px 48px;
+    border: 1px solid var(--accent-border);
+    border-radius: 10px;
+    box-shadow: 0 18px 50px rgba(24, 45, 85, 0.09);
+}
+.st-key-asf_step_hero::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto auto;
+    width: 34%;
+    height: 8px;
+    background: var(--accent);
+}
+.asf-hero-title {
+    max-width: 21ch;
+    margin-bottom: 26px;
+    color: var(--text-primary);
+    font-size: clamp(2.25rem, 4.7vw, 3.8rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.04;
+    text-wrap: balance;
+}
+.st-key-asf_step_hero [data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: 8px;
+    box-shadow: 0 12px 34px rgba(24, 45, 85, 0.08);
+}
+.st-key-asf_step_hero:has(.asf-hero-title-3_workspace) {
+    margin-bottom: 24px;
+    padding: 24px 28px;
+    background-size: 36px 36px;
+}
+.st-key-asf_step_hero:has(.asf-hero-title-3_workspace) .asf-hero-title {
+    max-width: 34ch;
+    margin-bottom: 16px;
+    font-size: clamp(2rem, 3.4vw, 2.85rem);
+    line-height: 1.08;
+}
+.st-key-asf_step_hero:has(.asf-hero-title-3_workspace) .asf-hero-hourglass {
+    width: 58px;
+    height: 58px;
+    margin: 6px auto;
+}
+.st-key-asf_step_hero:has(.asf-hero-title-3_workspace) .timer-text {
+    margin: 5px 0;
+    font-size: clamp(2rem, 3vw, 2.5rem);
+}
+.asf-hero-primary-stat, .asf-hero-stat {
+    letter-spacing: -0.035em;
+    font-variant-numeric: tabular-nums;
+}
+.asf-hero-hourglass { border-radius: 8px; }
+
+[data-testid="stVerticalBlockBorderWrapper"],
+[data-testid="stExpander"],
+.asf-chip, .asf-clock-card, .asf-task-card, .asf-tier-card,
+.asf-checkout-card, .asf-work-task, .asf-chat-message,
+.asf-alert, .asf-feasibility-warning, .asf-feasibility-ok,
+.asf-plan-table-wrap { border-radius: 8px; }
+[data-testid="stVerticalBlockBorderWrapper"] { box-shadow: 0 10px 30px rgba(24, 45, 85, 0.055); }
+[data-testid="stButton"] > button,
+[data-testid="stDownloadButton"] > button,
+[data-testid="stFormSubmitButton"] > button,
+[data-testid="stPopover"] > button,
+[data-testid="stTextInput"] input,
+[data-testid="stTextArea"] textarea,
+[data-testid="stNumberInput"] input,
+[data-testid="stDateInput"] input,
+[data-testid="stTimeInput"] input,
+[data-testid="stSelectbox"] [role="combobox"] { border-radius: 8px !important; }
+[data-testid="stButton"] > button,
+[data-testid="stDownloadButton"] > button,
+[data-testid="stFormSubmitButton"] > button {
+    min-height: 42px;
+    font-weight: 700;
+    transition: border-color 160ms ease-out, background-color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out;
+}
+[data-testid="stButton"] > button:hover:not(:disabled),
+[data-testid="stDownloadButton"] > button:hover:not(:disabled),
+[data-testid="stFormSubmitButton"] > button:hover:not(:disabled) {
+    border-color: var(--accent) !important;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(24, 45, 85, 0.10);
+}
+
+.st-key-workspace_grid { margin-top: 4px; }
+.st-key-workspace_grid > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] { align-items: stretch; }
+.st-key-workspace_grid > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    min-width: 0;
+    padding: clamp(18px, 2vw, 26px);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    box-shadow: 0 16px 42px rgba(24, 45, 85, 0.07);
+}
+.st-key-workspace_grid > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) { background: var(--surface-muted); }
+.asf-work-task {
+    margin: 12px 0;
+    padding: 17px 18px;
+    border-radius: 8px;
+}
+.asf-work-task-active {
+    background: var(--accent-soft);
+    border: 2px solid var(--accent);
+    box-shadow: 0 16px 34px rgba(49, 87, 213, 0.12);
+    animation: asf-focus-lane 520ms cubic-bezier(.2,.8,.2,1) both;
+}
+.asf-work-title { font-size: 1rem; letter-spacing: -0.015em; }
+.asf-work-progress, .asf-task-progress-bar { height: 6px; border-radius: 2px; }
+.asf-work-progress > div, .asf-task-progress-fill { border-radius: 2px; }
+.asf-task-status {
+    padding: 4px 7px;
+    border: 1px solid currentColor;
+    border-radius: 5px;
+    font-size: 0.64rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+.asf-chat-message { padding: 14px 15px; }
+[data-testid="stChatMessage"] { border-radius: 8px !important; box-shadow: none; }
+.asf-plan-table th { font-size: 0.69rem; letter-spacing: 0.055em; text-transform: uppercase; }
+.asf-tier-card { border-radius: 8px; }
+.asf-tier-card-selected { box-shadow: 0 14px 32px rgba(49, 87, 213, 0.10); }
+.streak-pill-active, .streak-pill-zero, .streak-pill-dead,
+.asf-plan-review-tag { border-radius: 5px; }
+
+@keyframes asf-focus-lane {
+    from { box-shadow: 0 5px 12px rgba(49, 87, 213, 0.05); filter: saturate(.86); }
+    to { box-shadow: 0 16px 34px rgba(49, 87, 213, 0.12); filter: saturate(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+@media (max-width: 900px) {
+    [data-testid="stMainBlockContainer"] { padding: 4.5rem 1.2rem 2.5rem; }
+    .st-key-asf_step_hero { padding: 24px 20px; background-size: 36px 36px; }
+    .asf-hero-title { font-size: clamp(2rem, 8vw, 3rem); }
+}
+@media (max-width: 640px) {
+    .asf-brand-subtitle { display: none; }
+    .asf-brand-mark { flex-basis: 44px; width: 44px; height: 44px; }
+    .asf-brand-mark svg { width: 26px; height: 26px; }
+    .st-key-app_brand_row [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+    .st-key-app_brand_row [data-testid="stColumn"] { min-width: min(100%, 190px); }
+    .st-key-app_navigation { padding-bottom: 12px; }
+    .st-key-app_navigation [data-testid="stColumn"] { min-width: calc(50% - 8px); }
+    .st-key-app_navigation button { min-height: 44px; font-size: 0.72rem; }
+    .asf-task-row { align-items: flex-start; flex-direction: column; }
+    .asf-task-row > :last-child { text-align: left; }
+    .asf-status { display: block; margin-right: 0; }
+}
 </style>""".replace("/*__THEME_VARS__*/", f":root {{\n{_theme_vars}\n}}"), unsafe_allow_html=True)
 
 # ------------------------------------------------------------------------------
@@ -1126,6 +1510,17 @@ html, body, .stApp,
 # ------------------------------------------------------------------------------
 if "current_user" not in st.session_state:
     st.session_state.current_user = None
+
+LLM_PROVIDER_LABELS = {
+    "gemini": "Gemini Free",
+    "openai": "ChatGPT",
+}
+configured_provider = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
+if "llm_provider" not in st.session_state:
+    st.session_state.llm_provider = (
+        configured_provider if configured_provider in LLM_PROVIDER_LABELS else "gemini"
+    )
+set_runtime_provider(st.session_state.llm_provider)
 
 
 def _default_timer_state():
@@ -1408,13 +1803,61 @@ nav_options = [
 def render_app_header():
     current_user = st.session_state.current_user
     with st.container(key="app_brand_row"):
-        brand_cols = st.columns([4, 1.3])
+        brand_cols = st.columns([3.4, 1.4, 1.3] if current_user else [4, 1.3])
         with brand_cols[0]:
             st.markdown(
-                '<div class="asf-brand-title">Adaptive Study Flow</div>',
+                '<div class="asf-brand-lockup">'
+                '<div class="asf-brand-mark" aria-hidden="true">'
+                '<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">'
+                '<path d="M5 8.5C8.4 8.1 12.1 9 16 11.4V25C12.3 22.7 8.6 21.8 5 22.3V8.5Z" '
+                'stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+                '<path d="M27 8.5C23.6 8.1 19.9 9 16 11.4V25C19.7 22.7 23.4 21.8 27 22.3V8.5Z" '
+                'stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+                '<path d="M10 6L11 3.8L12 6L14.2 7L12 8L11 10.2L10 8L7.8 7L10 6Z" fill="currentColor"/>'
+                '<path d="M8.5 13C10.5 13.1 12.1 13.6 13.5 14.4M8.5 16.5C10.5 16.6 12.1 17.1 13.5 17.9" '
+                'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".72"/>'
+                '<path d="M23.5 13C21.5 13.1 19.9 13.6 18.5 14.4M23.5 16.5C21.5 16.6 19.9 17.1 18.5 17.9" '
+                'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".72"/>'
+                '</svg></div>'
+                '<div class="asf-brand-copy">'
+                '<div class="asf-brand-title">Adaptive Study Flow</div>'
+                '<div class="asf-brand-subtitle">Không gian học tập thích ứng</div>'
+                '</div></div>',
                 unsafe_allow_html=True,
             )
-        with brand_cols[1]:
+        if current_user:
+            with brand_cols[1]:
+                selected_provider = st.session_state.get("llm_provider", "gemini")
+                provider_label = LLM_PROVIDER_LABELS.get(selected_provider, "Chọn AI")
+                with st.popover(
+                    provider_label,
+                    icon=":material/smart_toy:",
+                    key="llm_provider_popover",
+                    use_container_width=True,
+                ):
+                    st.markdown("**AI xử lý nội dung**")
+                    selected_provider = st.segmented_control(
+                        "Chọn nhà cung cấp AI",
+                        options=list(LLM_PROVIDER_LABELS),
+                        format_func=LLM_PROVIDER_LABELS.get,
+                        key="llm_provider",
+                        label_visibility="collapsed",
+                    ) or "gemini"
+                    set_runtime_provider(selected_provider)
+                    if selected_provider == "gemini":
+                        st.caption("Gemini 3.8 Flash · free tier nếu project đủ điều kiện")
+                        key_variable = "GEMINI_API_KEY"
+                    else:
+                        st.caption("GPT-6 Luna · OpenAI tính phí API riêng")
+                        key_variable = "OPENAI_API_KEY"
+                    if os.getenv(key_variable, "").strip():
+                        st.caption(f"Đã nhận cấu hình {key_variable}")
+                    else:
+                        ui_alert(
+                            "warning",
+                            f"Chưa có {key_variable} trong file .env.",
+                        )
+        with brand_cols[-1]:
             account_label = (
                 str(current_user.get("username") or "Tài khoản")
                 if current_user else "Đăng nhập"
@@ -2383,7 +2826,7 @@ def render_step_hero(
 ):
     with st.container(key="asf_step_hero"):
         st.markdown(
-            f'<div class="asf-hero-title">{html.escape(title)}</div>',
+            f'<div class="asf-hero-title asf-hero-title-{step}">{html.escape(title)}</div>',
             unsafe_allow_html=True,
         )
         if step == "3_workspace":
@@ -2732,18 +3175,41 @@ if (
 # ==============================================================================
 if st.session_state.step == "admin_portal" and is_admin:
     all_users = get_all_users_for_admin()
+    deleted_users = get_deleted_users_for_admin()
     total_u = len(all_users)
     active_streak_count = sum(1 for u in all_users if (u.get("streak_days") or 0) > 0 and not u.get("simulated_overdue"))
     dead_streak_count = sum(1 for u in all_users if u.get("simulated_overdue"))
 
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Tổng tài khoản", f"{total_u}")
+    m1.metric("Tài khoản hoạt động", f"{total_u}")
     m2.metric("Đang duy trì chuỗi", f"{active_streak_count}")
     m3.metric(f"Bị gián đoạn {OVERDUE_GRACE_HOURS}h", f"{dead_streak_count}")
     m4.metric("Tỷ lệ tuân thủ", f"{(active_streak_count/total_u*100 if total_u>0 else 0):.0f}%")
 
+    notice = st.session_state.pop("admin_notice", None)
+    if notice:
+        ui_alert(notice[0], notice[1])
+
+    last_deleted_user_id = st.session_state.get("admin_last_deleted_user_id")
+    if last_deleted_user_id:
+        undo_col, dismiss_col = st.columns([1, 4])
+        with undo_col:
+            if st.button(
+                "Hoàn tác xóa",
+                key="admin_undo_last_delete",
+                icon=":material/undo:",
+                use_container_width=True,
+            ):
+                ok, msg = restore_user_by_admin(last_deleted_user_id)
+                st.session_state.pop("admin_last_deleted_user_id", None)
+                st.session_state.admin_notice = ("success" if ok else "danger", msg)
+                st.rerun()
+        with dismiss_col:
+            st.caption("Tài khoản vừa xóa vẫn an toàn trong thùng rác và có thể khôi phục sau.")
+
     st.write("---")
-    st.markdown("#### Danh sách tài khoản trong cơ sở dữ liệu")
+    st.markdown("#### Tài khoản đang hoạt động")
+    st.caption("Quản lý quyền truy cập, tiến độ và kế hoạch của học viên.")
 
     for u in all_users:
         u_streak = u.get("streak_days") or 0
@@ -2767,28 +3233,72 @@ if st.session_state.step == "admin_portal" and is_admin:
                 st.write(f"Mục tiêu: `{u_tier}`")
                 plan_budget_minutes = float(u.get("plan_daily_budget_hours") or 0) * 60
                 st.caption(
-                    f"Kế hoạch: {fmt_mono(u.get('plan_count') or 0)} · "
-                    f"Quỹ: {fmt_mono(f'{plan_budget_minutes:.0f}')} phút/ngày"
+                    f"Kế hoạch: {u.get('plan_count') or 0} · "
+                    f"Quỹ: {plan_budget_minutes:.0f} phút/ngày"
                 )
             with cu4:
                 if u["username"] != "admin":
-                    if st.button("Xóa tài khoản", key=f"del_u_{u['id']}", use_container_width=True):
-                        ok, msg = delete_user_by_admin(u["id"])
-                        if ok:
-                            ui_alert("success", msg)
-                            time.sleep(0.5)
+                    pending_id = st.session_state.get("admin_delete_pending_id")
+                    if pending_id == u["id"]:
+                        if st.button(
+                            "Xác nhận xóa",
+                            key=f"confirm_del_u_{u['id']}",
+                            type="primary",
+                            use_container_width=True,
+                        ):
+                            ok, msg = delete_user_by_admin(u["id"])
+                            st.session_state.pop("admin_delete_pending_id", None)
+                            if ok:
+                                st.session_state.admin_last_deleted_user_id = u["id"]
+                            st.session_state.admin_notice = ("success" if ok else "danger", msg)
                             st.rerun()
-                        else:
-                            ui_alert("danger", msg)
+                        if st.button("Hủy", key=f"cancel_del_u_{u['id']}", use_container_width=True):
+                            st.session_state.pop("admin_delete_pending_id", None)
+                            st.rerun()
+                    elif st.button(
+                        "Xóa tài khoản",
+                        key=f"del_u_{u['id']}",
+                        icon=":material/delete:",
+                        use_container_width=True,
+                    ):
+                        st.session_state.admin_delete_pending_id = u["id"]
+                        st.rerun()
                 else:
                     st.caption("Quản trị gốc")
 
+    with st.expander(f"Thùng rác ({len(deleted_users)})", icon=":material/delete_sweep:"):
+        if not deleted_users:
+            st.caption("Chưa có tài khoản nào trong thùng rác.")
+        for deleted_user in deleted_users:
+            trash_info, trash_action = st.columns([4, 1])
+            with trash_info:
+                st.markdown(
+                    f"**{html.escape(deleted_user['full_name'])}** "
+                    f"(`@{html.escape(deleted_user['username'])}`)"
+                )
+                st.caption(
+                    f"Đã xóa: {deleted_user['deleted_at']} · "
+                    f"{deleted_user.get('plan_count') or 0} kế hoạch được giữ lại"
+                )
+            with trash_action:
+                if st.button(
+                    "Khôi phục",
+                    key=f"restore_u_{deleted_user['id']}",
+                    icon=":material/restore:",
+                    use_container_width=True,
+                ):
+                    ok, msg = restore_user_by_admin(deleted_user["id"])
+                    if ok and st.session_state.get("admin_last_deleted_user_id") == deleted_user["id"]:
+                        st.session_state.pop("admin_last_deleted_user_id", None)
+                    st.session_state.admin_notice = ("success" if ok else "danger", msg)
+                    st.rerun()
+
     st.write("---")
-    st.markdown("#### Công cụ kiểm thử & dọn dẹp dữ liệu")
+    st.markdown("#### Vận hành hệ thống")
 
     c_ad1, c_ad2 = st.columns(2)
     with c_ad1:
-        st.markdown(f"**Kiểm thử cơ chế gián đoạn {OVERDUE_GRACE_HOURS}h:**")
+        st.markdown(f"**Mô phỏng gián đoạn {OVERDUE_GRACE_HOURS}h**")
         if st.button(
             f"Kích hoạt trạng thái quá hạn {OVERDUE_GRACE_HOURS}h cho tài khoản hiện tại",
             use_container_width=True,
@@ -2808,7 +3318,7 @@ if st.session_state.step == "admin_portal" and is_admin:
             ui_alert("success", "Đã kích hoạt trạng thái quá hạn. Chuyển sang Bước 4 để xem cơ chế thích ứng.")
 
     with c_ad2:
-        st.markdown("**Dọn dẹp tài khoản thử nghiệm:**")
+        st.markdown("**Dọn dữ liệu thử nghiệm**")
         if st.button("Xóa sạch toàn bộ tài khoản học viên (Giữ lại Admin)", type="primary", use_container_width=True):
             ok, msg = reset_all_test_data_by_admin()
             if ok:
@@ -3579,7 +4089,8 @@ elif st.session_state.step == "3_workspace":
     frozen = st.session_state.simulated_overdue or any(
         task.get("status") == "dead" for task in st.session_state.schedule
     )
-    col_tasks, col_assistant = st.columns([1.1, 0.9], gap="large")
+    workspace_grid = st.container(key="workspace_grid")
+    col_tasks, col_assistant = workspace_grid.columns([1.1, 0.9], gap="large")
 
     with col_tasks:
         title_cols = st.columns([3, 1])

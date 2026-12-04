@@ -9,8 +9,25 @@ from ai import llm_client
 
 
 def test_model_defaults():
-    assert llm_client.GEMINI_MODEL == "gemini-3.1-flash-lite"
-    assert llm_client.OPENAI_MODEL == "gpt-4o-mini"
+    assert llm_client.GEMINI_MODEL == "gemini-3.8-flash"
+    assert llm_client.OPENAI_MODEL == "gpt-6-luna"
+
+
+def test_default_provider_is_gemini(monkeypatch):
+    llm_client.set_runtime_provider(None)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    assert llm_client._provider() == "gemini"
+
+
+def test_runtime_provider_overrides_global_and_module_provider(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_PROVIDER_AI1", "gemini")
+    llm_client.set_runtime_provider("openai")
+    try:
+        assert llm_client._provider() == "openai"
+        assert llm_client.provider_for("ai1") == "openai"
+    finally:
+        llm_client.set_runtime_provider(None)
 
 
 def test_status_code_uses_http_status_when_provider_code_is_text():
@@ -21,12 +38,11 @@ def test_status_code_uses_http_status_when_provider_code_is_text():
 
 
 def _openai_response(text="ok"):
-    return types.SimpleNamespace(
-        choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=text))]
-    )
+    return types.SimpleNamespace(output_text=text)
 
 
 def test_provider_for_returns_only_configured_module_overrides(monkeypatch):
+    llm_client.set_runtime_provider(None)
     monkeypatch.delenv("LLM_PROVIDER_AI1", raising=False)
     monkeypatch.setenv("LLM_PROVIDER_AI2", " OPENAI ")
 
@@ -77,32 +93,28 @@ def test_provider_errors_do_not_log_error_contents(monkeypatch, caplog):
     assert secret not in caplog.text
 
 
-def test_openai_retries_with_completion_token_parameter(monkeypatch):
+def test_openai_uses_responses_api_for_gpt_6(monkeypatch):
     calls = []
 
     class OpenAI:
         def __init__(self, **kwargs):
-            self.chat = types.SimpleNamespace(
-                completions=types.SimpleNamespace(create=self.create)
-            )
+            self.responses = types.SimpleNamespace(create=self.create)
 
         def create(self, **kwargs):
             calls.append(kwargs)
-            if len(calls) == 1:
-                raise RuntimeError(
-                    "Unsupported parameter: 'max_tokens' is not supported with this model."
-                )
             return _openai_response()
 
     monkeypatch.setitem(sys.modules, "openai", types.SimpleNamespace(OpenAI=OpenAI))
     monkeypatch.setenv("OPENAI_API_KEY", "configured")
-    monkeypatch.setenv("OPENAI_MODEL", "configured-model-id")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-6.2-sol")
 
-    assert llm_client._call_openai("prompt", None, 0.2, 4000) == "ok"
-    assert calls[0]["model"] == "configured-model-id"
-    assert calls[0]["max_tokens"] == 4000
-    assert "max_tokens" not in calls[1]
-    assert calls[1]["max_completion_tokens"] == 4000
+    assert llm_client._call_openai("prompt", "system", 0.2, 4000) == "ok"
+    assert calls[0]["model"] == "gpt-6.2-sol"
+    assert calls[0]["max_output_tokens"] == 4000
+    assert calls[0]["reasoning"] == {"effort": "medium"}
+    assert calls[0]["input"][0] == {"role": "developer", "content": "system"}
+    assert calls[0]["store"] is False
+    assert "temperature" not in calls[0]
 
 
 def test_openai_retries_without_unsupported_temperature(monkeypatch):
@@ -110,9 +122,7 @@ def test_openai_retries_without_unsupported_temperature(monkeypatch):
 
     class OpenAI:
         def __init__(self, **kwargs):
-            self.chat = types.SimpleNamespace(
-                completions=types.SimpleNamespace(create=self.create)
-            )
+            self.responses = types.SimpleNamespace(create=self.create)
 
         def create(self, **kwargs):
             calls.append(kwargs)
@@ -223,6 +233,67 @@ def test_gemini_non_25_model_omits_thinking_config(monkeypatch):
     assert llm_client._call_gemini("prompt", None, 0.2, 4000) == "ok"
     assert calls[0]["model"] == "gemini-3.1-flash-lite"
     assert "thinking_config" not in calls[0]["config"]
+
+
+def test_gemini_38_flash_omits_sampling_parameters(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = types.SimpleNamespace(generate_content=self.generate_content)
+
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            return types.SimpleNamespace(text="ok", candidates=[])
+
+    genai = types.SimpleNamespace(Client=FakeClient)
+    fake_types = types.SimpleNamespace(
+        ThinkingConfig=lambda **kwargs: kwargs,
+        GenerateContentConfig=lambda **kwargs: kwargs,
+    )
+    genai.types = fake_types
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
+
+    assert llm_client._call_gemini("prompt", None, 0.2, 4000) == "ok"
+    assert "thinking_config" not in calls[0]["config"]
+    assert "temperature" not in calls[0]["config"]
+
+
+def test_gemini_hydrogen_uses_medium_thinking_and_omits_temperature(monkeypatch):
+    calls = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = types.SimpleNamespace(generate_content=self.generate_content)
+
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            return types.SimpleNamespace(text="ok", candidates=[])
+
+    genai = types.SimpleNamespace(Client=FakeClient)
+    fake_types = types.SimpleNamespace(
+        ThinkingConfig=lambda **kwargs: kwargs,
+        GenerateContentConfig=lambda **kwargs: kwargs,
+    )
+    genai.types = fake_types
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
+
+    assert llm_client._call_gemini("prompt", None, 0.2, 4000) == "ok"
+    assert calls[0]["config"]["thinking_config"] == {"thinking_level": "MEDIUM"}
+    assert "temperature" not in calls[0]["config"]
 
 
 def test_gemini_retries_invalid_argument_with_minimal_config(monkeypatch, caplog):

@@ -6,6 +6,9 @@ import sys
 import time
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
 os.environ["LLM_AUTO_FALLBACK"] = "false"
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -59,7 +62,7 @@ def _short_cause(messages):
         return {
             "404": "404: sai tên model",
             "401": "401: API key không hợp lệ",
-            "403": "403: API key không hợp lệ",
+            "403": "403: project bị hạn chế, cần xác minh hoặc billing",
             "429": "429: hết hạn mức hoặc credit",
             "400": "400: tham số bị từ chối",
         }[match.group(1)]

@@ -64,3 +64,10 @@ def test_theme_text_pairs_meet_contrast_requirements():
         for foreground, background in pairs:
             ratio = _contrast(palette[foreground], palette[background])
             assert ratio >= 4.5, f"{mode}: {foreground} on {background} = {ratio:.2f}"
+
+
+def test_provider_switcher_exposes_gemini_and_chatgpt():
+    source = APP_PATH.read_text(encoding="utf-8")
+    assert '"gemini": "Gemini Free"' in source
+    assert '"openai": "ChatGPT"' in source
+    assert 'key="llm_provider"' in source

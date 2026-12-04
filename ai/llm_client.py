@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Optional
 
@@ -28,18 +29,30 @@ log = logging.getLogger("llm_client")
 MAX_RETRIES = 1
 RETRY_DELAY = 1.0
 GEMINI_TIMEOUT_SECONDS = 30_000
-GEMINI_MODEL = "gemini-3.1-flash-lite"
-OPENAI_MODEL = "gpt-4o-mini"
+GEMINI_MODEL = "gemini-3.8-flash"
+OPENAI_MODEL = "gpt-6-luna"
+_RUNTIME_PROVIDER = ContextVar("llm_runtime_provider", default=None)
+
+
+def set_runtime_provider(provider: Optional[str]) -> None:
+    """Choose a provider for the current request/thread without mutating process env."""
+    normalized = (provider or "").strip().lower() or None
+    if normalized not in {None, "gemini", "openai", "mock"}:
+        raise ValueError("Provider phải là gemini, openai hoặc mock.")
+    _RUNTIME_PROVIDER.set(normalized)
 
 
 def _provider() -> str:
-    return os.getenv("LLM_PROVIDER", "gemini").strip().lower()
+    return _RUNTIME_PROVIDER.get() or os.getenv("LLM_PROVIDER", "gemini").strip().lower()
 
 
 def provider_for(module: str) -> Optional[str]:
     """Return a module-specific provider override, if configured."""
     if module not in {"ai1", "ai2"}:
         raise ValueError("module phải là 'ai1' hoặc 'ai2'.")
+    runtime_provider = _RUNTIME_PROVIDER.get()
+    if runtime_provider:
+        return runtime_provider
     value = os.getenv(f"LLM_PROVIDER_{module.upper()}", "").strip().lower()
     return value or None
 
@@ -146,12 +159,24 @@ def _call_gemini(prompt: str, system: Optional[str], temperature: float, max_tok
 
     kwargs = {
         "system_instruction": system,
-        "temperature": temperature,
         "max_output_tokens": max_tokens,
     }
     thinking_config = getattr(types, "ThinkingConfig", None)
-    if model.startswith("gemini-2.5") and thinking_config is not None:
+    if model == "gemini-4-hydrogen" and thinking_config is not None:
+        thinking_level = os.getenv("GEMINI_THINKING_LEVEL", "MEDIUM").strip().upper()
+        if thinking_level not in {"LOW", "MEDIUM", "HIGH", "XHIGH"}:
+            log.warning("GEMINI_THINKING_LEVEL không hợp lệ; dùng MEDIUM.")
+            thinking_level = "MEDIUM"
+        kwargs["thinking_config"] = thinking_config(thinking_level=thinking_level)
+    elif model.startswith("gemini-2.5") and thinking_config is not None:
         kwargs["thinking_config"] = thinking_config(thinking_budget=0)
+        kwargs["temperature"] = temperature
+    elif not (
+        model.startswith("gemini-3.6")
+        or model.startswith("gemini-3.8")
+        or model.startswith("gemini-4")
+    ):
+        kwargs["temperature"] = temperature
     try:
         config = types.GenerateContentConfig(**kwargs)
         resp = client.models.generate_content(model=model, contents=prompt, config=config)
@@ -216,29 +241,36 @@ def _call_openai(prompt: str, system: Optional[str], temperature: float, max_tok
         raise RuntimeError("OPENAI_API_KEY chưa được cấu hình.")
 
     client = OpenAI(api_key=api_key, timeout=30.0)
-    messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     model = os.getenv("OPENAI_MODEL", "").strip() or OPENAI_MODEL
+    input_items = []
+    if system:
+        input_items.append({"role": "developer", "content": system})
+    input_items.append({"role": "user", "content": prompt})
     kwargs = {
         "model": model,
-        "messages": messages,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
+        "input": input_items,
+        "max_output_tokens": max_tokens,
+        "store": False,
     }
+    if model.startswith("gpt-6"):
+        kwargs["reasoning"] = {
+            "effort": os.getenv("OPENAI_REASONING_EFFORT", "medium").strip() or "medium"
+        }
+    else:
+        kwargs["temperature"] = temperature
     try:
-        resp = client.chat.completions.create(**kwargs)
+        resp = client.responses.create(**kwargs)
     except Exception as error:
         rejected = _unsupported_parameter(error)
-        if rejected == "max_tokens":
-            kwargs["max_completion_tokens"] = kwargs.pop("max_tokens")
-        elif rejected == "max_completion_tokens":
-            kwargs["max_tokens"] = kwargs.pop("max_completion_tokens")
+        if rejected == "reasoning":
+            kwargs.pop("reasoning", None)
         elif rejected == "temperature":
             kwargs.pop("temperature", None)
         else:
             raise
-        log.info("OpenAI không hỗ trợ một tham số cấu hình; thử lại với tham số thay thế.")
-        resp = client.chat.completions.create(**kwargs)
-    result = (resp.choices[0].message.content or "").strip()
+        log.info("OpenAI không hỗ trợ một tham số cấu hình; thử lại không có tham số đó.")
+        resp = client.responses.create(**kwargs)
+    result = (getattr(resp, "output_text", None) or "").strip()
     if not result:
         raise RuntimeError("OpenAI trả về nội dung rỗng.")
     return result

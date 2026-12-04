@@ -21,6 +21,7 @@ def hash_password(password: str) -> str:
     salt = "PlanPulseAI_2026_SecureSalt"
     return hashlib.sha256((password + salt).encode('utf-8')).hexdigest()
 
+
 def init_db():
     conn = get_connection()
     conn.execute("BEGIN")
@@ -34,7 +35,8 @@ def init_db():
         password_hash TEXT NOT NULL,
         full_name TEXT NOT NULL,
         role TEXT DEFAULT 'student',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        deleted_at TIMESTAMP
     );
     """)
     
@@ -43,6 +45,8 @@ def init_db():
     columns = [col["name"] for col in cursor.fetchall()]
     if "role" not in columns:
         cursor.execute("ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'student';")
+    if "deleted_at" not in columns:
+        cursor.execute("ALTER TABLE users ADD COLUMN deleted_at TIMESTAMP;")
     
     # Bảng dữ liệu học tập riêng tư của từng người dùng
     cursor.execute("""
@@ -136,23 +140,25 @@ def init_db():
     plans.ensure_schema(conn)
     
     # Tạo sẵn tài khoản ADMIN mặc định nếu chưa tồn tại
-    cursor.execute("SELECT id FROM users WHERE username = 'admin'")
+    cursor.execute("SELECT id FROM users WHERE username = 'admin' AND deleted_at IS NULL")
     admin_user = cursor.fetchone()
     if not admin_user:
-        admin_hash = hash_password("admin123")
-        cursor.execute("""
-        INSERT INTO users (username, password_hash, full_name, role)
-        VALUES ('admin', ?, 'Quản Trị Hệ Thống (Master Admin)', 'admin')
-        """, (admin_hash,))
-        admin_id = cursor.lastrowid
-        
-        deadline_str = (current_study_date() + datetime.timedelta(days=3)).strftime("%Y-%m-%d")
-        
-        cursor.execute("""
-        INSERT INTO user_learning_data (user_id, streak_days, streak_lit, target_tier, start_date, deadline_date, daily_time_budget, sections_json, schedule_json, simulated_overdue, step)
-        VALUES (?, 0, 0, 'tier_1', ?, ?, 2.0, '[]', '[]', 0, '1_input')
-        """, (admin_id, current_study_date().isoformat(), deadline_str))
-        plans.ensure_schema(conn)
+        admin_password = os.getenv("ADMIN_DEFAULT_PASSWORD", "").strip()
+        if admin_password:
+            admin_hash = hash_password(admin_password)
+            cursor.execute("""
+            INSERT INTO users (username, password_hash, full_name, role)
+            VALUES ('admin', ?, 'Quản Trị Hệ Thống (Master Admin)', 'admin')
+            """, (admin_hash,))
+            admin_id = cursor.lastrowid
+
+            deadline_str = (current_study_date() + datetime.timedelta(days=3)).strftime("%Y-%m-%d")
+
+            cursor.execute("""
+            INSERT INTO user_learning_data (user_id, streak_days, streak_lit, target_tier, start_date, deadline_date, daily_time_budget, sections_json, schedule_json, simulated_overdue, step)
+            VALUES (?, 0, 0, 'tier_1', ?, ?, 2.0, '[]', '[]', 0, '1_input')
+            """, (admin_id, current_study_date().isoformat(), deadline_str))
+            plans.ensure_schema(conn)
     
     conn.commit()
     conn.close()
@@ -195,7 +201,9 @@ def login_user(username: str, password: str):
     cursor = conn.cursor()
     pwd_hash = hash_password(password)
     
-    cursor.execute("SELECT id, username, full_name, role FROM users WHERE username = ? AND password_hash = ?",
+    cursor.execute("""SELECT id, username, full_name, role
+                      FROM users
+                      WHERE username = ? AND password_hash = ? AND deleted_at IS NULL""",
                    (username, pwd_hash))
     user = cursor.fetchone()
     conn.close()
@@ -229,7 +237,8 @@ def get_user_by_session(token: str):
         """SELECT u.id, u.username, u.full_name, u.role
            FROM auth_sessions AS s
            JOIN users AS u ON u.id = s.user_id
-           WHERE s.token_hash = ? AND s.expires_at > CURRENT_TIMESTAMP""",
+           WHERE s.token_hash = ? AND s.expires_at > CURRENT_TIMESTAMP
+             AND u.deleted_at IS NULL""",
         (token_hash,),
     ).fetchone()
     conn.close()
@@ -305,6 +314,7 @@ def get_all_users_for_admin():
     FROM users u
     LEFT JOIN active_plans ap ON u.id = ap.user_id
     LEFT JOIN plans p ON p.id = ap.plan_id
+    WHERE u.deleted_at IS NULL
     ORDER BY u.id DESC
     """)
     users = [dict(row) for row in cursor.fetchall()]
@@ -312,23 +322,67 @@ def get_all_users_for_admin():
     return users
 
 def delete_user_by_admin(user_id: int):
-    """Xóa 1 người dùng và toàn bộ dữ liệu học tập của họ"""
+    """Move one account to the recycle bin while preserving its learning data."""
     conn = get_connection()
     cursor = conn.cursor()
-    # Kiểm tra không cho xóa tài khoản master admin
-    cursor.execute("SELECT username FROM users WHERE id = ?", (user_id,))
+    cursor.execute(
+        "SELECT username, full_name, deleted_at FROM users WHERE id = ?",
+        (user_id,),
+    )
     u = cursor.fetchone()
-    if u and u["username"] == "admin":
+    if not u:
+        conn.close()
+        return False, "Không tìm thấy tài khoản cần xóa."
+    if u["username"] == "admin":
         conn.close()
         return False, "Không thể xóa tài khoản Quản trị viên gốc (admin)!"
-    
-    cursor.execute("DELETE FROM plans WHERE user_id = ?", (user_id,))
-    cursor.execute("DELETE FROM active_plans WHERE user_id = ?", (user_id,))
-    cursor.execute("DELETE FROM user_learning_data WHERE user_id = ?", (user_id,))
-    cursor.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    if u["deleted_at"]:
+        conn.close()
+        return False, "Tài khoản này đã nằm trong thùng rác."
+
+    cursor.execute(
+        "UPDATE users SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?",
+        (user_id,),
+    )
+    cursor.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
     conn.commit()
     conn.close()
-    return True, f"Đã xóa vĩnh viễn người dùng ID #{user_id} thành công!"
+    return True, f"Đã chuyển {u['full_name']} vào thùng rác. Dữ liệu vẫn được giữ nguyên."
+
+
+def get_deleted_users_for_admin():
+    """Return soft-deleted accounts that an admin can restore."""
+    conn = get_connection()
+    rows = conn.execute(
+        """SELECT u.id, u.username, u.full_name, u.role, u.created_at, u.deleted_at,
+                  (SELECT COUNT(*) FROM plans WHERE user_id = u.id) AS plan_count
+           FROM users AS u
+           WHERE u.deleted_at IS NOT NULL AND u.username != 'admin'
+           ORDER BY u.deleted_at DESC, u.id DESC"""
+    ).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+def restore_user_by_admin(user_id: int):
+    """Restore one account and all data preserved by soft deletion."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT full_name, deleted_at FROM users WHERE id = ? AND username != 'admin'",
+        (user_id,),
+    )
+    user = cursor.fetchone()
+    if not user:
+        conn.close()
+        return False, "Không tìm thấy tài khoản trong thùng rác."
+    if not user["deleted_at"]:
+        conn.close()
+        return False, "Tài khoản này đang hoạt động, không cần khôi phục."
+    cursor.execute("UPDATE users SET deleted_at = NULL WHERE id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return True, f"Đã khôi phục {user['full_name']} cùng toàn bộ dữ liệu học tập."
 
 def reset_all_test_data_by_admin():
     """Xóa toàn bộ người dùng thử nghiệm, đưa hệ thống về trạng thái ban đầu sạch sẽ"""
