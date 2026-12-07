@@ -2445,9 +2445,6 @@ def _render_review_task(task, already_checked_out, is_dead):
         )
     if not submitted:
         return
-    if any(not str(answer or "").strip() for answer in answers):
-        ui_alert("warning", f"Hãy trả lời đủ {total} câu")
-        return
 
     try:
         details = []

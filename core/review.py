@@ -2,7 +2,6 @@
 
 import re
 import unicodedata
-import math
 
 
 def normalize_fill_answer(value):
@@ -26,6 +25,8 @@ def grade_review_question(question, answer):
     """Grade one persisted MCQ or fill-in-the-blank question."""
     if not isinstance(question, dict):
         return False
+    if not normalize_fill_answer(answer):
+        return False
     if question.get("type") == "fill_blank":
         return grade_fill_answer(answer, question.get("accepted_answers"))
     if question.get("type") == "multiple_choice":
@@ -43,9 +44,7 @@ def review_question_count(daily_budget_minutes):
 
 
 def review_pass_threshold(total):
-    """Return the minimum score required for a review set size."""
+    """Return the minimum score strictly above 20% for a review set."""
     if total <= 0:
         return 0
-    from core.constants import REVIEW_PASS_SCORE, REVIEW_QUESTIONS_PER_DAY
-
-    return math.ceil(total * REVIEW_PASS_SCORE / REVIEW_QUESTIONS_PER_DAY)
+    return total // 5 + 1

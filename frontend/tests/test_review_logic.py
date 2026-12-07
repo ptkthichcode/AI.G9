@@ -1,6 +1,5 @@
 import datetime
 
-from core.constants import REVIEW_PASS_SCORE
 from core.review import (
     grade_fill_answer,
     grade_review_question,
@@ -21,39 +20,34 @@ def test_fill_answer_grading_is_case_and_whitespace_insensitive():
     assert not grade_review_question(question, "deep learning")
 
 
-def test_review_pass_threshold_is_four_of_five():
-    questions = [
-        {"type": "multiple_choice", "correct_answer": "A"}
-        for _ in range(5)
-    ]
-    answers = ["A", "A", "A", "A", "B"]
-    score = sum(
-        grade_review_question(question, answer)
-        for question, answer in zip(questions, answers)
+def test_blank_review_answers_are_incorrect():
+    assert not grade_review_question(
+        {"type": "multiple_choice", "correct_answer": "A"}, ""
     )
-    assert score == 4
-    assert score >= REVIEW_PASS_SCORE
+    assert not grade_review_question(
+        {"type": "fill_blank", "accepted_answers": ["answer"]}, "   "
+    )
 
 
-def test_review_pass_threshold_scales_for_one_to_ten_questions():
+def test_review_pass_threshold_is_strictly_more_than_twenty_percent():
     assert [review_pass_threshold(total) for total in range(1, 11)] == [
-        1, 2, 3, 4, 4, 5, 6, 7, 8, 8
+        1, 1, 1, 1, 2, 2, 2, 2, 2, 3
     ]
     assert review_pass_threshold(0) == 0
 
 
-def test_review_three_of_five_does_not_pass_or_credit_streak():
+def test_review_one_of_five_does_not_pass_or_credit_streak():
     questions = [
         {"type": "multiple_choice", "correct_answer": "A"}
         for _ in range(5)
     ]
-    answers = ["A", "A", "A", "B", "B"]
+    answers = ["A", "", "", "", ""]
     score = sum(
         grade_review_question(question, answer)
         for question, answer in zip(questions, answers)
     )
-    assert score == 3
-    assert score < REVIEW_PASS_SCORE
+    assert score == 1
+    assert score < review_pass_threshold(5)
     schedule = [{
         "id": "review_day_01",
         "day": 1,
@@ -63,6 +57,10 @@ def test_review_three_of_five_does_not_pass_or_credit_streak():
     assert update_streak_after_checkout(
         schedule, "review_day_01", 0, False, None
     ) == (0, False, None)
+
+
+def test_review_two_of_five_passes_threshold():
+    assert 2 >= review_pass_threshold(5)
 
 
 def test_schedule_keeps_persisted_review_questions_after_reload():
