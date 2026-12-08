@@ -1,6 +1,9 @@
 # UET.CS2046-7_Group-9
 Hệ thống Lập lịch Thích ứng & Chống Trì hoãn Tích hợp AI.
 
+## Video demo
+https://github.com/ptkthichcode/AI.G9/issues/1#issue-6874732702
+
 ## Cài đặt và chạy
 
 Từ thư mục gốc, cài đặt các dependency dùng chung:
