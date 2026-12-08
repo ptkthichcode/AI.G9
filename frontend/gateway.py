@@ -23,7 +23,7 @@ from core.review import grade_review_question as _grade_review_question
 from core.feasibility import validate_plan_dates as _validate_plan_dates
 from core.schedule_logic import build_plan_schedule as _build_plan_schedule
 
-REQUEST_TIMEOUT_SECONDS = 45
+REQUEST_TIMEOUT_SECONDS = 90
 log = logging.getLogger(__name__)
 
 

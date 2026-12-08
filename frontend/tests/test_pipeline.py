@@ -287,3 +287,24 @@ def test_backend_routes_register_without_creating_mongo_client():
     assert "/api/v1/checkout" in paths
     assert "/api/v1/schedule/generate" in paths
     assert database._client is None
+
+
+def test_compact_text_for_llm_preserves_short_text_and_compacts_long_pages():
+    from core.text import compact_text_for_llm
+
+    short = "Nội dung ngắn."
+    assert compact_text_for_llm(short, max_chars=100) == short
+
+    pages = [
+        {"page": idx, "text": f"Chủ đề trang {idx}. " + ("nội dung " * 80)}
+        for idx in range(1, 21)
+    ]
+    full_text = "\n\n".join(page["text"] for page in pages)
+    compacted = compact_text_for_llm(full_text, pages=pages, max_chars=2500)
+    assert len(compacted) <= 2500
+    assert "[Trang 1]" in compacted
+    assert "[Trang 20]" in compacted
+
+    unpaged = compact_text_for_llm(full_text, pages=None, max_chars=1200)
+    assert len(unpaged) <= 1200
+    assert "..." in unpaged

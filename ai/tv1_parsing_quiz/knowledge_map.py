@@ -3,6 +3,7 @@ import json
 from typing import Optional
 from ai.llm_client import call_llm_json, provider_for
 from core.constants import VIETNAMESE_CASE_RULE
+from core.text import compact_text_for_llm
 
 def generate_knowledge_map(cleaned_text: str, total_pages: int, provider: Optional[str] = None) -> dict:
     """
@@ -39,7 +40,7 @@ def generate_knowledge_map(cleaned_text: str, total_pages: int, provider: Option
     try:
         # Gọi API với JSON mode, bạn có thể đổi provider="openai" nếu muốn test chéo
         raw_json = call_llm_json(
-            prompt=cleaned_text,
+            prompt=compact_text_for_llm(cleaned_text),
             system_prompt=system_prompt,
             provider=provider if provider is not None else provider_for("ai1"),
             max_tokens=4000,

@@ -9,7 +9,7 @@ from ai.tv1_parsing_quiz.draft_scanner import scan_draft_progress
 from ai.tv1_parsing_quiz.file_reader import _split_into_pages, clean_text, read_document
 from ai.tv1_parsing_quiz.knowledge_map import generate_knowledge_map
 from ai.tv1_parsing_quiz.quiz_generator import generate_diagnostic_quiz
-from core.text import normalize_title_case
+from core.text import compact_text_for_llm, normalize_title_case
 
 
 def document_from_text(title, text):
@@ -174,8 +174,9 @@ def build_roadmap(document, provider=None):
     selected_provider = provider if provider is not None else provider_for("ai1")
     pages = document.get("pages") or [{"page": 1, "text": document.get("text", "")}]
     page_count = max(1, int(document.get("page_count") or len(pages)))
+    llm_text = compact_text_for_llm(document.get("text", ""), pages=pages)
     raw_map = generate_knowledge_map(
-        str(document.get("text", "")),
+        llm_text,
         page_count,
         provider=selected_provider,
     )
@@ -234,7 +235,7 @@ def build_roadmap(document, provider=None):
         ]
     }
     quiz_result = generate_diagnostic_quiz(
-        str(document.get("text", "")),
+        llm_text,
         knowledge_map,
         num_questions=len(sections),
         provider=selected_provider,

@@ -71,3 +71,12 @@ def test_provider_switcher_exposes_gemini_and_chatgpt():
     assert '"gemini": "Gemini Free"' in source
     assert '"openai": "ChatGPT"' in source
     assert 'key="llm_provider"' in source
+
+
+def test_date_input_calendar_popup_uses_theme_surface_and_text_tokens():
+    source = APP_PATH.read_text(encoding="utf-8")
+    assert '[data-testid="stDateInputCalendar"]' in source
+    assert '[data-testid="stDateInputHeaderPickerPopover"]' in source
+    assert '.react-aria-CalendarCell' in source
+    assert 'background-color: var(--surface) !important;' in source
+    assert 'color: var(--text) !important;' in source

@@ -10,6 +10,11 @@ from ai import llm_client
 
 def test_model_defaults():
     assert llm_client.GEMINI_MODEL == "gemini-3.8-flash"
+    assert llm_client.GEMINI_MODELS == (
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+    )
     assert llm_client.OPENAI_MODEL == "gpt-6-luna"
 
 
@@ -362,3 +367,84 @@ def test_tv1_json_calls_request_4000_tokens(monkeypatch, module_name, call, expe
     monkeypatch.setattr(module, "call_llm_json", fake_call_llm_json)
     assert call(module) == expected
     assert captured["max_tokens"] == 4000
+
+
+def test_ask_llm_falls_back_across_gemini_models_on_503(monkeypatch):
+    tried_models = []
+
+    class FakeServerError(RuntimeError):
+        def __init__(self):
+            super().__init__("Service Unavailable")
+            self.code = 503
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = types.SimpleNamespace(generate_content=self.generate_content)
+
+        def generate_content(self, **kwargs):
+            tried_models.append(kwargs["model"])
+            if kwargs["model"] == "gemini-3.8-flash":
+                raise FakeServerError()
+            return types.SimpleNamespace(text="ok-from-3.5", candidates=[])
+
+    genai = types.SimpleNamespace(Client=FakeClient)
+    fake_types = types.SimpleNamespace(
+        ThinkingConfig=lambda **kwargs: kwargs,
+        GenerateContentConfig=lambda **kwargs: kwargs,
+    )
+    genai.types = fake_types
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("LLM_AUTO_FALLBACK", "true")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_MODELS", raising=False)
+    monkeypatch.setitem(llm_client._PROVIDERS, "openai", lambda *args: "openai-should-not-run")
+    llm_client.set_runtime_provider(None)
+    llm_client.set_runtime_gemini_model(None)
+
+    assert llm_client.ask_llm("prompt", provider="gemini") == "ok-from-3.5"
+    assert tried_models == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+    ]
+
+
+def test_runtime_gemini_model_prioritizes_selected_model_and_auto_resets(monkeypatch):
+    monkeypatch.setenv("LLM_AUTO_FALLBACK", "true")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_MODELS", raising=False)
+    llm_client.set_runtime_gemini_model("gemini-3.1-flash-lite")
+    try:
+        assert llm_client._gemini_model_chain() == [
+            "gemini-3.1-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash",
+        ]
+        llm_client.set_runtime_gemini_model("auto")
+        assert llm_client._gemini_model_chain() == [
+            "gemini-3.8-flash",
+            "gemini-3.5-flash",
+            "gemini-3.1-flash-lite",
+        ]
+        monkeypatch.setenv("LLM_AUTO_FALLBACK", "false")
+        assert llm_client._gemini_model_chain() == ["gemini-3.8-flash"]
+    finally:
+        llm_client.set_runtime_gemini_model(None)
+
+
+def test_ask_json_does_not_repeat_when_ask_llm_returns_empty(monkeypatch, caplog):
+    calls = []
+
+    def fake_ask_llm(*args, **kwargs):
+        calls.append(args)
+        return ""
+
+    monkeypatch.setattr(llm_client, "ask_llm", fake_ask_llm)
+    with caplog.at_level(logging.WARNING, logger="llm_client"):
+        assert llm_client.ask_json("prompt") is None
+    assert len(calls) == 1
+    assert "độ dài nội dung: 0 ký tự" in caplog.text

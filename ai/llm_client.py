@@ -28,10 +28,16 @@ log = logging.getLogger("llm_client")
 
 MAX_RETRIES = 1
 RETRY_DELAY = 1.0
-GEMINI_TIMEOUT_SECONDS = 30_000
+GEMINI_TIMEOUT_SECONDS = 60_000  # milliseconds for google.genai.types.HttpOptions
 GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_MODELS = (
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-3.1-flash-lite",
+)
 OPENAI_MODEL = "gpt-6-luna"
 _RUNTIME_PROVIDER = ContextVar("llm_runtime_provider", default=None)
+_RUNTIME_GEMINI_MODEL = ContextVar("llm_runtime_gemini_model", default=None)
 
 
 def set_runtime_provider(provider: Optional[str]) -> None:
@@ -40,6 +46,35 @@ def set_runtime_provider(provider: Optional[str]) -> None:
     if normalized not in {None, "gemini", "openai", "mock"}:
         raise ValueError("Provider phải là gemini, openai hoặc mock.")
     _RUNTIME_PROVIDER.set(normalized)
+
+
+def set_runtime_gemini_model(model: Optional[str]) -> None:
+    """Choose a preferred Gemini model for the current request/thread."""
+    normalized = (model or "").strip()
+    if not normalized or normalized.lower() == "auto":
+        _RUNTIME_GEMINI_MODEL.set(None)
+        return
+    _RUNTIME_GEMINI_MODEL.set(normalized)
+
+
+def _configured_gemini_models() -> list[str]:
+    """Return configured Gemini models in priority order, deduplicated."""
+    raw_list = os.getenv("GEMINI_MODELS", "").strip()
+    configured = [item.strip() for item in raw_list.split(",") if item.strip()] if raw_list else list(GEMINI_MODELS)
+    preferred = _RUNTIME_GEMINI_MODEL.get() or os.getenv("GEMINI_MODEL", "").strip() or GEMINI_MODEL
+    ordered = []
+    for candidate in (preferred, *configured):
+        if candidate and candidate not in ordered:
+            ordered.append(candidate)
+    return ordered
+
+
+def _gemini_model_chain() -> list[str]:
+    """Return Gemini models to try for the current call."""
+    models = _configured_gemini_models()
+    if not _fallback_enabled():
+        return models[:1]
+    return models
 
 
 def _provider() -> str:
@@ -142,7 +177,13 @@ def _gemini_response_truncated(response: Any) -> bool:
 
 
 # ---------------------------------------------------------------- providers
-def _call_gemini(prompt: str, system: Optional[str], temperature: float, max_tokens: int) -> str:
+def _call_gemini(
+    prompt: str,
+    system: Optional[str],
+    temperature: float,
+    max_tokens: int,
+    model: Optional[str] = None,
+) -> str:
     from google import genai
     from google.genai import types
 
@@ -155,7 +196,12 @@ def _call_gemini(prompt: str, system: Optional[str], temperature: float, max_tok
     if http_options is not None:
         client_kwargs["http_options"] = http_options(timeout=GEMINI_TIMEOUT_SECONDS)
     client = genai.Client(**client_kwargs)
-    model = os.getenv("GEMINI_MODEL", "").strip() or GEMINI_MODEL
+    model = (
+        model
+        or _RUNTIME_GEMINI_MODEL.get()
+        or os.getenv("GEMINI_MODEL", "").strip()
+        or GEMINI_MODEL
+    )
 
     kwargs = {
         "system_instruction": system,
@@ -240,7 +286,7 @@ def _call_openai(prompt: str, system: Optional[str], temperature: float, max_tok
     if not api_key or api_key == "your_key_here":
         raise RuntimeError("OPENAI_API_KEY chưa được cấu hình.")
 
-    client = OpenAI(api_key=api_key, timeout=30.0)
+    client = OpenAI(api_key=api_key, timeout=60.0)
     model = os.getenv("OPENAI_MODEL", "").strip() or OPENAI_MODEL
     input_items = []
     if system:
@@ -284,6 +330,20 @@ def _call_mock(prompt: str, system: Optional[str], temperature: float, max_token
 _PROVIDERS = {"gemini": _call_gemini, "openai": _call_openai, "mock": _call_mock}
 
 
+def _invoke_provider(
+    provider: str,
+    fn: Any,
+    prompt: str,
+    system: Optional[str],
+    temperature: float,
+    max_tokens: int,
+    model: Optional[str] = None,
+) -> str:
+    if provider == "gemini" and fn is _call_gemini and model is not None:
+        return fn(prompt, system, temperature, max_tokens, model=model)
+    return fn(prompt, system, temperature, max_tokens)
+
+
 # ---------------------------------------------------------------- public API
 def ask_llm(
     prompt: str,
@@ -296,27 +356,46 @@ def ask_llm(
     providers = _provider_chain(provider)
     for provider in providers:
         fn = _PROVIDERS[provider]
-        for attempt in range(MAX_RETRIES + 1):
-            try:
-                result = fn(prompt, system, temperature, max_tokens)
-                if result:
-                    return result
-                log.warning("Provider %s trả về nội dung rỗng.", provider)
-                break
-            except Exception as error:
-                retry = _is_retryable(error) and attempt < MAX_RETRIES
-                log.warning(
-                    "Provider %s thất bại%s: %s%s",
-                    provider,
-                    f" (lần {attempt + 1}/{MAX_RETRIES + 1})" if retry else "",
-                    type(error).__name__,
-                    f" [HTTP {status}]" if (status := _status_code(error)) is not None else "",
-                )
-                if not retry:
+        models = (
+            _gemini_model_chain()
+            if provider == "gemini" and fn is _call_gemini
+            else [None]
+        )
+        max_attempts = (MAX_RETRIES + 1) if len(models) == 1 else 1
+        for model_name in models:
+            for attempt in range(max_attempts):
+                try:
+                    result = _invoke_provider(
+                        provider,
+                        fn,
+                        prompt,
+                        system,
+                        temperature,
+                        max_tokens,
+                        model=model_name,
+                    )
+                    if result:
+                        return result
+                    log.warning("Provider %s trả về nội dung rỗng.", provider)
                     break
-                delay = RETRY_DELAY * (2 ** attempt)
-                log.info("Thử lại provider %s sau %.1f giây.", provider, delay)
-                time.sleep(delay)
+                except Exception as error:
+                    retry = _is_retryable(error) and attempt + 1 < max_attempts
+                    model_label = f" ({model_name})" if model_name else ""
+                    log.warning(
+                        "Provider %s%s thất bại%s: %s%s",
+                        provider,
+                        model_label,
+                        f" (lần {attempt + 1}/{max_attempts})" if retry else "",
+                        type(error).__name__,
+                        f" [HTTP {status}]" if (status := _status_code(error)) is not None else "",
+                    )
+                    if not retry:
+                        break
+                    delay = RETRY_DELAY * (2 ** attempt)
+                    log.info("Thử lại provider %s sau %.1f giây.", provider, delay)
+                    time.sleep(delay)
+            if model_name is not None and model_name != models[-1]:
+                log.info("Đang chuyển sang model Gemini dự phòng.")
         if provider != providers[-1]:
             log.info("Đang chuyển sang provider dự phòng.")
     return ""
@@ -359,6 +438,9 @@ def ask_json(
             max_tokens=max_tokens,
             provider=provider,
         )
+        if not response:
+            log.warning("Không parse được JSON từ LLM (độ dài nội dung: 0 ký tự).")
+            return None
         data = extract_json(response)
         if data is not None:
             return data

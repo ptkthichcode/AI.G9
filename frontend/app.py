@@ -98,7 +98,7 @@ from frontend.checkout_logic import (
     reschedule_after_overdue,
     update_streak_after_checkout,
 )
-from ai.llm_client import set_runtime_provider
+from ai.llm_client import GEMINI_MODELS, set_runtime_gemini_model, set_runtime_provider
 
 # Khởi tạo cơ sở dữ liệu SQLite cục bộ
 init_db()
@@ -1173,6 +1173,93 @@ html, body, .stApp,
     background: transparent !important;
     border-color: transparent !important;
 }
+[data-testid="stDateInputCalendar"],
+[data-testid="stDateInputHeaderPickerPopover"],
+[data-testid="stDateInputQuickSelectPopover"] {
+    background: var(--surface) !important;
+    background-color: var(--surface) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+}
+[data-testid="stDateInputCalendar"] :is(
+    .react-aria-Calendar,
+    .react-aria-RangeCalendar,
+    .react-aria-CalendarGrid,
+    .react-aria-CalendarGridHeader,
+    .react-aria-CalendarGridBody,
+    header,
+    thead,
+    tbody,
+    tr,
+    th,
+    td
+) {
+    background-color: transparent !important;
+    color: var(--text) !important;
+}
+[data-testid="stDateInputCalendar"] :is(button, .react-aria-Button, .react-aria-SelectValue) {
+    background-color: transparent !important;
+    color: var(--text) !important;
+    border-color: var(--border) !important;
+}
+[data-testid="stDateInputCalendar"] button:hover:not(:disabled) {
+    background-color: var(--surface-2) !important;
+}
+[data-testid="stDateInputCalendar"] svg {
+    fill: currentColor !important;
+    color: var(--text) !important;
+}
+[data-testid="stDateInputCalendar"] .react-aria-CalendarHeaderCell {
+    color: var(--text-muted) !important;
+}
+[data-testid="stDateInputCalendar"] .react-aria-CalendarCell {
+    color: var(--text) !important;
+    background-color: transparent !important;
+}
+[data-testid="stDateInputCalendar"] .react-aria-CalendarCell:is([data-disabled], [data-unavailable], [data-outside-month]) {
+    color: var(--text-subtle) !important;
+    opacity: 0.65 !important;
+}
+[data-testid="stDateInputCalendar"] .react-aria-CalendarCell[data-today]:not([data-outside-month]) {
+    text-decoration-color: var(--accent) !important;
+}
+[data-testid="stDateInputCalendar"] .react-aria-CalendarCell:not([data-disabled]):not([data-unavailable]):not([data-selected]):is([data-hovered], :hover) {
+    background-color: var(--accent-soft) !important;
+    box-shadow: inset 0 0 0 1px var(--accent) !important;
+    color: var(--text) !important;
+}
+[data-testid="stDateInputCalendar"] .react-aria-CalendarCell:is([data-selected], [aria-selected="true"], [data-selection-start], [data-selection-end]) {
+    background-color: var(--accent) !important;
+    color: var(--on-accent) !important;
+}
+[data-testid="stDateInputCalendar"] .react-aria-CalendarCell[data-selected]:not([data-selection-start]):not([data-selection-end]) {
+    background-color: var(--accent-soft) !important;
+    color: var(--accent-strong) !important;
+}
+:is([data-testid="stDateInputHeaderPickerPopover"], [data-testid="stDateInputQuickSelectPopover"])
+:is([role="listbox"], .react-aria-ListBox) {
+    background-color: var(--surface) !important;
+    color: var(--text) !important;
+}
+:is([data-testid="stDateInputHeaderPickerPopover"], [data-testid="stDateInputQuickSelectPopover"])
+:is([role="option"], .react-aria-ListBoxItem) {
+    background-color: transparent !important;
+    color: var(--text) !important;
+}
+:is([data-testid="stDateInputHeaderPickerPopover"], [data-testid="stDateInputQuickSelectPopover"])
+:is([role="option"], .react-aria-ListBoxItem):is([data-hovered], [data-focused], :hover) {
+    background-color: var(--surface-2) !important;
+    color: var(--text) !important;
+}
+:is([data-testid="stDateInputHeaderPickerPopover"], [data-testid="stDateInputQuickSelectPopover"])
+:is([role="option"], .react-aria-ListBoxItem):is([data-selected], [aria-selected="true"]) {
+    background-color: var(--accent-soft) !important;
+    color: var(--accent-strong) !important;
+}
+:is([data-testid="stDateInputHeaderPickerPopover"], [data-testid="stDateInputQuickSelectPopover"])
+:is([role="option"], .react-aria-ListBoxItem)[data-disabled] {
+    color: var(--text-subtle) !important;
+}
 
 /* Campus Grid visual system ------------------------------------------------- */
 ::selection { background: var(--accent); color: var(--on-accent); }
@@ -1515,12 +1602,20 @@ LLM_PROVIDER_LABELS = {
     "gemini": "Gemini Free",
     "openai": "ChatGPT",
 }
+GEMINI_MODEL_OPTIONS = ("auto", *GEMINI_MODELS)
+GEMINI_MODEL_LABELS = {
+    "auto": "Tự động (3 model Gemini)",
+    **{model_name: model_name for model_name in GEMINI_MODELS},
+}
 configured_provider = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
 if "llm_provider" not in st.session_state:
     st.session_state.llm_provider = (
         configured_provider if configured_provider in LLM_PROVIDER_LABELS else "gemini"
     )
+if "gemini_model" not in st.session_state:
+    st.session_state.gemini_model = "auto"
 set_runtime_provider(st.session_state.llm_provider)
+set_runtime_gemini_model(st.session_state.gemini_model)
 
 
 def _default_timer_state():
@@ -1845,7 +1940,17 @@ def render_app_header():
                     ) or "gemini"
                     set_runtime_provider(selected_provider)
                     if selected_provider == "gemini":
-                        st.caption("Gemini 3.8 Flash · free tier nếu project đủ điều kiện")
+                        selected_gemini_model = st.selectbox(
+                            "Model Gemini",
+                            options=list(GEMINI_MODEL_OPTIONS),
+                            format_func=lambda item: GEMINI_MODEL_LABELS.get(item, item),
+                            key="gemini_model",
+                        )
+                        set_runtime_gemini_model(selected_gemini_model)
+                        if selected_gemini_model == "auto":
+                            st.caption("Tự thử 3 model Gemini theo thứ tự · free tier nếu project đủ điều kiện")
+                        else:
+                            st.caption(f"Ưu tiên {selected_gemini_model} · tự chuyển model khác nếu lỗi")
                         key_variable = "GEMINI_API_KEY"
                     else:
                         st.caption("GPT-6 Luna · OpenAI tính phí API riêng")
