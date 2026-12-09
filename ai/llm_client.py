@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from contextvars import ContextVar
 from pathlib import Path
@@ -28,7 +29,8 @@ log = logging.getLogger("llm_client")
 
 MAX_RETRIES = 1
 RETRY_DELAY = 1.0
-GEMINI_TIMEOUT_SECONDS = 60_000  # milliseconds for google.genai.types.HttpOptions
+GEMINI_TIMEOUT_SECONDS = 20_000  # milliseconds for google.genai.types.HttpOptions
+OPENAI_TIMEOUT_SECONDS = 20.0
 GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_MODELS = (
     "gemini-3.8-flash",
@@ -38,6 +40,8 @@ GEMINI_MODELS = (
 OPENAI_MODEL = "gpt-6-luna"
 _RUNTIME_PROVIDER = ContextVar("llm_runtime_provider", default=None)
 _RUNTIME_GEMINI_MODEL = ContextVar("llm_runtime_gemini_model", default=None)
+_GEMINI_ROTATION_LOCK = threading.Lock()
+_GEMINI_ROTATION_INDEX = 0
 
 
 def set_runtime_provider(provider: Optional[str]) -> None:
@@ -50,11 +54,43 @@ def set_runtime_provider(provider: Optional[str]) -> None:
 
 def set_runtime_gemini_model(model: Optional[str]) -> None:
     """Choose a preferred Gemini model for the current request/thread."""
-    normalized = (model or "").strip()
+    global _GEMINI_ROTATION_INDEX
+    if model is None:
+        _RUNTIME_GEMINI_MODEL.set(None)
+        with _GEMINI_ROTATION_LOCK:
+            _GEMINI_ROTATION_INDEX = 0
+        return
+    normalized = model.strip()
     if not normalized or normalized.lower() == "auto":
         _RUNTIME_GEMINI_MODEL.set(None)
         return
     _RUNTIME_GEMINI_MODEL.set(normalized)
+
+
+def _should_rotate_gemini_models() -> bool:
+    return (
+        _RUNTIME_GEMINI_MODEL.get() is None
+        and not os.getenv("GEMINI_MODEL", "").strip()
+        and _fallback_enabled()
+    )
+
+
+def _rotated_gemini_models() -> list[str]:
+    """Return Gemini models rotated by the current round-robin cursor."""
+    models = _gemini_model_chain()
+    if len(models) <= 1 or not _should_rotate_gemini_models():
+        return models
+    with _GEMINI_ROTATION_LOCK:
+        offset = _GEMINI_ROTATION_INDEX % len(models)
+    return models[offset:] + models[:offset]
+
+
+def _advance_gemini_rotation(model_count: int) -> None:
+    global _GEMINI_ROTATION_INDEX
+    if model_count <= 1:
+        return
+    with _GEMINI_ROTATION_LOCK:
+        _GEMINI_ROTATION_INDEX = (_GEMINI_ROTATION_INDEX + 1) % model_count
 
 
 def _configured_gemini_models() -> list[str]:
@@ -286,7 +322,7 @@ def _call_openai(prompt: str, system: Optional[str], temperature: float, max_tok
     if not api_key or api_key == "your_key_here":
         raise RuntimeError("OPENAI_API_KEY chưa được cấu hình.")
 
-    client = OpenAI(api_key=api_key, timeout=60.0)
+    client = OpenAI(api_key=api_key, timeout=OPENAI_TIMEOUT_SECONDS)
     model = os.getenv("OPENAI_MODEL", "").strip() or OPENAI_MODEL
     input_items = []
     if system:
@@ -344,6 +380,46 @@ def _invoke_provider(
     return fn(prompt, system, temperature, max_tokens)
 
 
+def _build_llm_targets(
+    provider: Optional[str] = None,
+) -> tuple[list[tuple[str, Optional[str]]], int, bool]:
+    """Build ordered (provider, model) targets, Gemini model count, and mock flag."""
+    providers = _provider_chain(provider)
+    targets: list[tuple[str, Optional[str]]] = []
+    gemini_model_count = 0
+    include_mock = False
+    for prov in providers:
+        if prov == "mock":
+            include_mock = (
+                providers == ["mock"]
+                or bool(os.getenv("MOCK_RESPONSE", "").strip())
+                or _PROVIDERS.get("mock") is not _call_mock
+            )
+            continue
+        if prov == "gemini" and _PROVIDERS.get("gemini") is _call_gemini:
+            models = _rotated_gemini_models()
+            gemini_model_count = len(models)
+            for model_name in models:
+                targets.append(("gemini", model_name))
+        else:
+            targets.append((prov, None))
+    return targets, gemini_model_count, include_mock
+
+
+def _log_next_target(
+    current_provider: str,
+    active_targets: list[tuple[str, Optional[str]]],
+    index: int,
+) -> None:
+    if index + 1 >= len(active_targets):
+        return
+    next_provider = active_targets[index + 1][0]
+    if current_provider == "gemini" and next_provider == "gemini":
+        log.info("Đang chuyển sang model Gemini dự phòng.")
+    elif current_provider != next_provider:
+        log.info("Đang chuyển sang provider dự phòng.")
+
+
 # ---------------------------------------------------------------- public API
 def ask_llm(
     prompt: str,
@@ -352,52 +428,76 @@ def ask_llm(
     max_tokens: int = 800,
     provider: Optional[str] = None,
 ) -> str:
-    """Gọi provider đã chọn, retry lỗi tạm thời rồi fallback nếu được bật."""
-    providers = _provider_chain(provider)
-    for provider in providers:
-        fn = _PROVIDERS[provider]
-        models = (
-            _gemini_model_chain()
-            if provider == "gemini" and fn is _call_gemini
-            else [None]
+    """Gọi xoay vòng từng AI tối đa 2 lượt nếu lỗi tạm thời, hết vòng mới trả rỗng."""
+    real_targets, gemini_model_count, include_mock = _build_llm_targets(provider)
+    max_rounds = MAX_RETRIES + 1
+    active_targets = list(real_targets)
+    gemini_rotated = False
+
+    for round_index in range(max_rounds):
+        next_round_targets: list[tuple[str, Optional[str]]] = []
+        for index, (prov, model_name) in enumerate(active_targets):
+            if (
+                not gemini_rotated
+                and prov == "gemini"
+                and model_name is not None
+                and _should_rotate_gemini_models()
+            ):
+                _advance_gemini_rotation(gemini_model_count)
+                gemini_rotated = True
+
+            fn = _PROVIDERS[prov]
+            model_label = f" ({model_name})" if model_name else ""
+            try:
+                result = _invoke_provider(
+                    prov,
+                    fn,
+                    prompt,
+                    system,
+                    temperature,
+                    max_tokens,
+                    model=model_name,
+                )
+                if result:
+                    return result
+                log.warning("Provider %s%s trả về nội dung rỗng.", prov, model_label)
+            except Exception as error:
+                retryable = _is_retryable(error)
+                can_retry = retryable and round_index + 1 < max_rounds
+                log.warning(
+                    "Provider %s%s thất bại%s: %s%s",
+                    prov,
+                    model_label,
+                    f" (lần {round_index + 1}/{max_rounds})" if retryable else "",
+                    type(error).__name__,
+                    f" [HTTP {status}]" if (status := _status_code(error)) is not None else "",
+                )
+                if can_retry:
+                    next_round_targets.append((prov, model_name))
+
+            _log_next_target(prov, active_targets, index)
+
+        if not next_round_targets:
+            break
+        active_targets = next_round_targets
+        if len(real_targets) == 1:
+            delay = RETRY_DELAY * (2 ** round_index)
+            log.info("Thử lại provider %s sau %.1f giây.", active_targets[0][0], delay)
+            time.sleep(delay)
+        else:
+            log.info(
+                "Hết lượt %d/%d; xoay vòng thử lại các AI lỗi tạm thời.",
+                round_index + 1,
+                max_rounds,
+            )
+
+    if include_mock:
+        result = _invoke_provider(
+            "mock", _PROVIDERS["mock"], prompt, system, temperature, max_tokens
         )
-        max_attempts = (MAX_RETRIES + 1) if len(models) == 1 else 1
-        for model_name in models:
-            for attempt in range(max_attempts):
-                try:
-                    result = _invoke_provider(
-                        provider,
-                        fn,
-                        prompt,
-                        system,
-                        temperature,
-                        max_tokens,
-                        model=model_name,
-                    )
-                    if result:
-                        return result
-                    log.warning("Provider %s trả về nội dung rỗng.", provider)
-                    break
-                except Exception as error:
-                    retry = _is_retryable(error) and attempt + 1 < max_attempts
-                    model_label = f" ({model_name})" if model_name else ""
-                    log.warning(
-                        "Provider %s%s thất bại%s: %s%s",
-                        provider,
-                        model_label,
-                        f" (lần {attempt + 1}/{max_attempts})" if retry else "",
-                        type(error).__name__,
-                        f" [HTTP {status}]" if (status := _status_code(error)) is not None else "",
-                    )
-                    if not retry:
-                        break
-                    delay = RETRY_DELAY * (2 ** attempt)
-                    log.info("Thử lại provider %s sau %.1f giây.", provider, delay)
-                    time.sleep(delay)
-            if model_name is not None and model_name != models[-1]:
-                log.info("Đang chuyển sang model Gemini dự phòng.")
-        if provider != providers[-1]:
-            log.info("Đang chuyển sang provider dự phòng.")
+        if result:
+            return result
+        log.warning("Provider mock trả về nội dung rỗng.")
     return ""
 
 

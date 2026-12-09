@@ -220,7 +220,9 @@ def test_diagnostic_questions_render_in_one_submission_form(
     )
 
 
-def test_confirming_goal_locks_plan_and_opens_workspace(monkeypatch, tmp_path):
+def test_confirming_goal_locks_plan_shows_schedule_then_opens_workspace(
+    monkeypatch, tmp_path
+):
     monkeypatch.setattr(auth_db, "DB_PATH", str(tmp_path / "confirm-goal.db"))
     deadline = datetime.datetime.now() + datetime.timedelta(days=4)
 
@@ -229,8 +231,16 @@ def test_confirming_goal_locks_plan_and_opens_workspace(monkeypatch, tmp_path):
 
     assert not app.exception
     assert app.session_state.plan_confirmed is True
-    assert app.session_state.step == "3_workspace"
+    assert app.session_state.step == "2_feasibility"
     assert app.session_state.schedule
+    rendered = "\n".join(element.value for element in app.markdown)
+    assert "Lịch học theo ngày" in rendered
+    assert "Ngày <span class=\"mono\">1</span>" in rendered
+    assert app.slider[0].disabled is True
+
+    app.button(key="confirmed_plan_to_workspace").click().run()
+    assert not app.exception
+    assert app.session_state.step == "3_workspace"
 
 
 def test_confirmed_goal_is_locked_and_table_includes_review_days(

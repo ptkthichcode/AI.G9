@@ -448,3 +448,136 @@ def test_ask_json_does_not_repeat_when_ask_llm_returns_empty(monkeypatch, caplog
         assert llm_client.ask_json("prompt") is None
     assert len(calls) == 1
     assert "độ dài nội dung: 0 ký tự" in caplog.text
+
+
+def _install_fake_genai(monkeypatch, handler):
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.models = types.SimpleNamespace(generate_content=handler)
+
+    genai = types.SimpleNamespace(Client=FakeClient)
+    fake_types = types.SimpleNamespace(
+        ThinkingConfig=lambda **kwargs: kwargs,
+        GenerateContentConfig=lambda **kwargs: kwargs,
+        HttpOptions=lambda **kwargs: kwargs,
+    )
+    genai.types = fake_types
+    google = types.ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+
+
+def test_fail_fast_timeouts():
+    assert llm_client.GEMINI_TIMEOUT_SECONDS == 20_000
+    assert llm_client.OPENAI_TIMEOUT_SECONDS == 20.0
+
+
+def test_ask_llm_rotates_two_rounds_across_gemini_and_openai_then_returns_empty(monkeypatch):
+    attempts = []
+
+    class FakeServerError(RuntimeError):
+        def __init__(self, code=503):
+            super().__init__("Service Unavailable")
+            self.code = code
+
+    def fake_generate_content(**kwargs):
+        attempts.append(kwargs["model"])
+        raise FakeServerError(503)
+
+    def fake_openai(*args):
+        attempts.append("openai")
+        raise FakeServerError(504)
+
+    _install_fake_genai(monkeypatch, fake_generate_content)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("LLM_AUTO_FALLBACK", "true")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_MODELS", raising=False)
+    monkeypatch.delenv("MOCK_RESPONSE", raising=False)
+    monkeypatch.setitem(llm_client._PROVIDERS, "openai", fake_openai)
+    llm_client.set_runtime_provider(None)
+    llm_client.set_runtime_gemini_model(None)
+
+    assert llm_client.ask_llm("prompt", provider="gemini") == ""
+    assert attempts == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+        "openai",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+        "openai",
+    ]
+
+
+def test_ask_llm_skips_non_retryable_target_on_second_round(monkeypatch):
+    attempts = []
+
+    class FakeServerError(RuntimeError):
+        def __init__(self):
+            super().__init__("Service Unavailable")
+            self.code = 503
+
+    def fake_generate_content(**kwargs):
+        attempts.append(kwargs["model"])
+        if len(attempts) >= 5 and kwargs["model"] == "gemini-3.5-flash":
+            return types.SimpleNamespace(text="recovered-round-2", candidates=[])
+        raise FakeServerError()
+
+    def fake_openai(*args):
+        attempts.append("openai")
+        raise RuntimeError("OPENAI_API_KEY chưa được cấu hình.")
+
+    _install_fake_genai(monkeypatch, fake_generate_content)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("LLM_AUTO_FALLBACK", "true")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_MODELS", raising=False)
+    monkeypatch.setitem(llm_client._PROVIDERS, "openai", fake_openai)
+    llm_client.set_runtime_provider(None)
+    llm_client.set_runtime_gemini_model(None)
+
+    assert llm_client.ask_llm("prompt", provider="gemini") == "recovered-round-2"
+    assert attempts == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+        "openai",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+    ]
+
+
+def test_ask_llm_round_robins_starting_gemini_model_across_requests(monkeypatch):
+    first_models = []
+
+    def fake_generate_content(**kwargs):
+        first_models.append(kwargs["model"])
+        return types.SimpleNamespace(text=f"ok:{kwargs['model']}", candidates=[])
+
+    _install_fake_genai(monkeypatch, fake_generate_content)
+    monkeypatch.setenv("GEMINI_API_KEY", "configured")
+    monkeypatch.setenv("LLM_AUTO_FALLBACK", "true")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_MODELS", raising=False)
+    llm_client.set_runtime_provider(None)
+    llm_client.set_runtime_gemini_model(None)
+
+    try:
+        assert llm_client.ask_llm("p1", provider="gemini") == "ok:gemini-3.8-flash"
+        # Simulating Streamlit rerun calling set_runtime_gemini_model("auto") must keep rotation.
+        llm_client.set_runtime_gemini_model("auto")
+        assert llm_client.ask_llm("p2", provider="gemini") == "ok:gemini-3.5-flash"
+        assert llm_client.ask_llm("p3", provider="gemini") == "ok:gemini-3.1-flash-lite"
+        assert llm_client.ask_llm("p4", provider="gemini") == "ok:gemini-3.8-flash"
+        assert first_models == [
+            "gemini-3.8-flash",
+            "gemini-3.5-flash",
+            "gemini-3.1-flash-lite",
+            "gemini-3.8-flash",
+        ]
+    finally:
+        llm_client.set_runtime_gemini_model(None)

@@ -3894,12 +3894,16 @@ elif st.session_state.step == "2_feasibility":
                 step=15,
                 format="%d phút",
                 key="budget_minutes_ui",
+                disabled=bool(st.session_state.plan_confirmed),
             )
             st.markdown(
                 fmt_mono(f"{selected_budget_minutes} phút/ngày"),
                 unsafe_allow_html=True,
             )
-            if st.session_state.daily_time_budget != selected_budget_minutes / 60:
+            if (
+                not st.session_state.plan_confirmed
+                and st.session_state.daily_time_budget != selected_budget_minutes / 60
+            ):
                 st.session_state.daily_time_budget = selected_budget_minutes / 60
                 st.session_state.daily_time_budget_minutes = selected_budget_minutes
                 st.session_state.plan_confirmed = False
@@ -4068,8 +4072,6 @@ elif st.session_state.step == "2_feasibility":
                     st.session_state.schedule = []
                     ui_alert("danger", str(error))
                     st.stop()
-                st.session_state.step = "3_workspace"
-                persist_current_user_state()
                 log.info(
                     "confirm_study_goal_handler_seconds=%.3f",
                     perf_counter() - handler_started,
