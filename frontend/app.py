@@ -2392,10 +2392,18 @@ def _refresh_study_schedule():
 
 
 def _answer_assistant_question(question):
+    history = [
+        {"role": msg.get("role"), "text": msg.get("text")}
+        for msg in st.session_state.get("assistant_messages", [])[:-1]
+        if isinstance(msg, dict)
+        and msg.get("role") in {"user", "assistant"}
+        and msg.get("text")
+    ][-6:]
     result = gateway.ask_assistant(
         question,
         sections=st.session_state.sections,
         assignment_text=st.session_state.get("assignment_text", ""),
+        history=history or None,
     )
     if result.get("error"):
         return {
@@ -4397,7 +4405,7 @@ elif st.session_state.step == "3_workspace":
                         if message.get("refused"):
                             ui_alert("warning", message.get("text", ""))
                         else:
-                            st.text(message.get("text", ""))
+                            st.markdown(message.get("text", ""))
                         mode_label = (
                             "Gợi ý hướng làm"
                             if message.get("mode") == "guide"

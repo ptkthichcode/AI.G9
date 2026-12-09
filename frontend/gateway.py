@@ -137,16 +137,23 @@ def scan_draft(assignment_text, draft_text):
     )
 
 
-def ask_assistant(question, sections, assignment_text=None):
+def ask_assistant(question, sections, assignment_text=None, history=None):
     if not _backend_url():
-        return _ask_assistant(question, sections, assignment_text)
+        return (
+            _ask_assistant(question, sections, assignment_text, history=history)
+            if history
+            else _ask_assistant(question, sections, assignment_text)
+        )
+    payload = {
+        "question": question,
+        "sections": sections or [],
+        "assignment_text": assignment_text,
+    }
+    if history:
+        payload["history"] = history
     return _post(
         "/api/v1/assistant/ask",
-        json_data={
-            "question": question,
-            "sections": sections or [],
-            "assignment_text": assignment_text,
-        },
+        json_data=payload,
     )
 
 

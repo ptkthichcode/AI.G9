@@ -134,26 +134,82 @@ def _result(answer: str, *, mode: str = "lookup", refused: bool = False, found: 
 
 
 def _shorten(answer: str, max_words: int) -> str:
-    prompt = f"Rút gọn câu trả lời sau xuống dưới {max_words} từ, giữ ý chính và công thức:\n{answer}"
-    return ask_llm(prompt, temperature=0.0, max_tokens=200)
+    prompt = f"Rút gọn câu trả lời sau xuống dưới {max_words} từ, giữ ý chính, ví dụ và công thức:\n{answer}"
+    return ask_llm(prompt, temperature=0.0, max_tokens=800)
+
+
+def _format_sections_overview(sections: Optional[List[Dict]], limit_words: int = 250) -> str:
+    if not sections:
+        return ""
+    lines: List[str] = []
+    used = 0
+    for index, sec in enumerate(sections, start=1):
+        if not isinstance(sec, dict):
+            continue
+        sid = sec.get("id") or f"SEC_{index:02d}"
+        title = str(sec.get("title") or "").strip()
+        pages = str(sec.get("pages") or "").strip()
+        points = [str(p).strip() for p in (sec.get("key_points") or []) if str(p).strip()]
+        line = f"- [{sid}] {title}" + (f" (trang {pages})" if pages else "")
+        if points:
+            line += ": " + "; ".join(points[:3])
+        words = count_words(line)
+        if lines and used + words > limit_words:
+            break
+        lines.append(line)
+        used += words
+    return "\n".join(lines)
+
+
+def _format_history(history: Optional[List[Dict]], max_turns: int = 6) -> str:
+    if not history:
+        return ""
+    lines: List[str] = []
+    for item in history[-max_turns:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        text = str(item.get("text") or item.get("content") or "").strip()
+        if role not in {"user", "assistant"} or not text:
+            continue
+        words = text.split()
+        if len(words) > 120:
+            text = " ".join(words[:120]) + "…"
+        label = "Người học" if role == "user" else "Trợ lý"
+        lines.append(f"{label}: {text}")
+    return "\n".join(lines)
+
+
+def _fallback_chunks(chunks: List[Dict], max_words: int) -> List[Dict]:
+    picked: List[Dict] = []
+    total = 0
+    for chunk in chunks:
+        wc = int(chunk.get("word_count") or count_words(chunk.get("text", "")))
+        if picked and total + wc > max_words:
+            break
+        picked.append(chunk)
+        total += wc
+    return picked
 
 
 def answer_lookup(
     question: str,
     sections: Optional[List[Dict]] = None,
     doc_text: Optional[str] = None,
-    top_k: int = 3,
+    top_k: int = 6,
     max_words: int = MAX_WORDS,
     use_llm_guard: bool = False,
     assignment_text: Optional[str] = None,
     strategy: str = "sentence",
-    context_window: int = 1,
-    max_context_words: int = 250,
+    context_window: int = 2,
+    max_context_words: int = 900,
+    history: Optional[List[Dict]] = None,
 ) -> Dict:
     """
     Hàm chính TV3 gọi trong route API.
     - question: câu hỏi của sinh viên;  sections: [{"id","title","content"}] từ TV1 | doc_text: văn bản thô
     - assignment_text: đề bài (nếu có) -> giúp nhận diện việc dán đề và tìm khái niệm liên quan khi hướng dẫn
+    - history: lịch sử hội thoại gần nhất để trả lời câu hỏi nối tiếp
     Kết quả có "mode": "lookup" (tra cứu) hoặc "guide" (gợi ý hướng làm, không giải hộ).
     """
     question = (question or "").strip()
@@ -167,52 +223,73 @@ def answer_lookup(
     mode = verdict["mode"] or "lookup"
     guide = mode == "guide"
 
-    def no_info() -> Dict:
-        if guide:  # hướng dẫn vẫn có khung tiếp cận chung (cố định, không gọi LLM)
-            return _result(GUIDE_FALLBACK_MESSAGE, mode=mode, found=False, reason="guide_generic")
-        return _result(NOT_FOUND_MESSAGE, mode=mode, found=False, reason="not_found")
-
-    if guide:
-        query, has_assign = _guide_query(question, assignment_text)
-        if not query:
-            return no_info()
-        min_cov = MIN_COVERAGE_ASSIGN if has_assign else MIN_COVERAGE
-    else:
-        query, min_cov = question, MIN_COVERAGE
-
+    query = _guide_query(question, assignment_text)[0] if guide else question
     chunks = _get_chunks(sections, doc_text, strategy)
-    top = rank_chunks(query, chunks, top_k)
-    if not top:
-        return no_info()
-    ctx = expand_context(top, chunks, context_window, max_context_words)
-    if max(top[0]["coverage"], _context_coverage(query, ctx)) < min_cov:
-        return no_info()
+    top = rank_chunks(query, chunks, top_k) if query and chunks else []
+    matched = [c for c in top if c["score"] > 0]
 
-    context = "\n".join(f"[Mục {c.get('section_id') or '-'}] {c['text']}" for c in ctx)
+    if matched:
+        ctx = expand_context(matched, chunks, context_window, max_context_words)
+        best_section = matched[0].get("section_id")
+        sources = [c["id"] for c in matched]
+    else:
+        ctx = _fallback_chunks(chunks, max_context_words)
+        best_section = (
+            sections[0].get("id")
+            if isinstance(sections, list) and len(sections) == 1 and isinstance(sections[0], dict)
+            else None
+        )
+        sources = []
+
+    overview = _format_sections_overview(sections)
+    context_body = "\n".join(f"[Mục {c.get('section_id') or '-'}] {c['text']}" for c in ctx)
+    context_parts = []
+    if overview:
+        context_parts.append(f"TỔNG QUAN CÁC CHẶNG:\n{overview}")
+    if context_body:
+        context_parts.append(f"TRÍCH ĐOẠN TÀI LIỆU:\n{context_body}")
+    context = "\n\n".join(context_parts) or "(Chưa có trích đoạn chi tiết trong tài liệu)"
+
+    history_block = _format_history(history)
+    history_section = f"LỊCH SỬ HỘI THOẠI GẦN ĐÂY:\n{history_block}\n\n" if history_block else ""
+
     if guide:
         prompt = (
-            f"NGỮ CẢNH (từ tài liệu):\n{context}\n\n"
+            f"{context}\n\n"
             + (f"ĐỀ BÀI:\n{assignment_text}\n\n" if assignment_text else "")
+            + history_section
             + f"YÊU CẦU CỦA SINH VIÊN: {question}\n\n"
-            f"Hãy gợi ý hướng làm (tối đa 3 gợi ý ngắn), chỉ ra khái niệm/công thức liên quan có trong ngữ cảnh, "
-            f"kết thúc bằng 1 câu hỏi gợi mở. KHÔNG tính ra kết quả, KHÔNG viết code/đoạn văn hoàn chỉnh. "
+            f"Hãy gợi ý hướng làm (tối đa 3-4 gợi ý ngắn, thực tế), chỉ ra khái niệm/công thức liên quan, "
+            f"kết thúc bằng 1 câu hỏi gợi mở. KHÔNG tính ra đáp án cuối cùng, KHÔNG viết code/bài văn hoàn chỉnh làm hộ. "
             f"Tối đa {max_words} từ:"
         )
     else:
-        prompt = f"NGỮ CẢNH:\n{context}\n\nCÂU HỎI: {question}\n\nTrả lời (tối đa {max_words} từ):"
-    raw = ask_llm(prompt, system=get_system_prompt(mode), temperature=0.1, max_tokens=250)
+        prompt = (
+            f"{context}\n\n"
+            + (f"ĐỀ BÀI (nếu có):\n{assignment_text}\n\n" if assignment_text else "")
+            + history_section
+            + f"CÂU HỎI: {question}\n\n"
+            f"Hãy giải thích rõ ràng, dễ hiểu (có thể nêu ví dụ minh họa nếu phù hợp). "
+            f"KHÔNG giải hộ bài tập hay đưa đáp án/code hoàn chỉnh để nộp. Tối đa {max_words} từ:"
+        )
+    raw = ask_llm(prompt, system=get_system_prompt(mode), temperature=0.2, max_tokens=1500)
 
     if not raw:  # LLM lỗi/timeout
         if guide:
-            return no_info()
-        raw = top[0]["text"]
-    if NOT_FOUND_MESSAGE.lower() in raw.lower() and count_words(raw) <= 8:
-        return no_info()
+            return _result(GUIDE_FALLBACK_MESSAGE, mode=mode, found=False, reason="guide_generic")
+        if matched:
+            raw = matched[0]["text"]
+        else:
+            return _result(
+                "Trợ lý tạm thời chưa nhận được phản hồi từ AI, bạn thử hỏi lại sau ít giây nhé.",
+                mode=mode,
+                found=False,
+                reason="unavailable",
+            )
 
     guard = validate_answer(raw, max_words, mode)          # lớp 3: kiểm tra ĐẦU RA của LLM
     if "too_long" in guard["violations"]:
         guard = validate_answer(_shorten(raw, max_words) or raw, max_words, mode)
     if guard["blocked"]:                                   # LLM lỡ đưa lời giải/code/quá nhiều bước
         return _result(guard["answer"], mode=mode, refused=True, reason="output_blocked")
-    return _result(guard["answer"], mode=mode, source_section=top[0].get("section_id"),
-                   sources=[c["id"] for c in top])
+    return _result(guard["answer"], mode=mode, source_section=best_section, sources=sources)

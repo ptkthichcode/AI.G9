@@ -48,12 +48,13 @@ def scan_draft(assignment_text, draft_text):
         return {"error": "Không thể phân tích đề bài và bản nháp."}
 
 
-def ask_assistant(question, sections, assignment_text=None):
+def ask_assistant(question, sections, assignment_text=None, history=None):
     try:
         result = answer_lookup(
             question,
             sections=sections or [],
             assignment_text=assignment_text,
+            history=history,
         )
         result = dict(result or {})
         source_section = result.get("source_section")
